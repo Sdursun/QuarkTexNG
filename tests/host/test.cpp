@@ -179,6 +179,9 @@ unsigned int qt_default_framebuffer() {
 	return 0;
 }
 
+// The upscaling hint needs an offscreen context: none here.
+void qt_upscale_hint(uint32_t, uint32_t) {}
+
 #include "../../host/gldecode.cpp"
 #include "../../host/w3d.cpp"
 #include "../../host/mgl.cpp"

@@ -16,6 +16,7 @@
 #include "w3dcmd.h"
 #include "mglcmd.h"
 #include "oglescmd.h"
+#include "quarktex_upscale.h"
 
 namespace {
 	int32_t qt_bad_command(const Command& c) {
@@ -152,6 +153,13 @@ int32_t qt_decode(const uint8_t* buffer, uint32_t bytes, QtResolver resolve) {
 		// CopyTexImage1D/2D, CopyTexSubImage1D/2D, ReadPixels (gl/glFuncs.txt)
 		if ((opcode >= 54 && opcode <= 57) || opcode == 238) qt_ogles2_msaa_resolve();
 		else if (opcode == 11 && c.words == 2) qt_ogles2_msaa_clear(c.u(1)); // Clear
+		// The upscaling hint is QuarkTex NG's own: it never reaches OpenGL.
+		if (opcode == 129 && c.words == 3
+				&& (c.u(1) == GL_QUARKTEX_UPSCALE_HINT || c.u(1) == GL_QUARKTEX_UPSCALE_SHARPNESS_HINT)) {
+			qt_upscale_hint(c.u(1), c.u(2));
+			offset += 4 * c.words;
+			continue;
+		}
 		switch (opcode) {
 #include "gldecode.auto.inc"
 		default:

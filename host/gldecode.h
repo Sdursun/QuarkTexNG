@@ -109,6 +109,11 @@ void qt_ogles2_leave_context();
 // share objects.
 void qt_ogles2_share_context(uintptr_t gl, uintptr_t with);
 
+// glHint(GL_QUARKTEX_UPSCALE_HINT or _SHARPNESS_HINT, mode)
+// (gl/quarktex_upscale.h): the current offscreen context's picture scaled
+// (host/upscale.cpp), or the sharpness kept for it.
+void qt_upscale_hint(uint32_t target, uint32_t mode);
+
 // The host framebuffer an OpenGL ES program's framebuffer 0 stands for: the
 // current offscreen context's framebuffer object, or 0 (host/quarktex.cpp).
 unsigned int qt_default_framebuffer();

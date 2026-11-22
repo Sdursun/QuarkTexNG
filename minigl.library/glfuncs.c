@@ -1,4 +1,5 @@
 #include "mgl.h"
+#include "quarktex_upscale.h"
 #include <exec/memory.h>
 #include <proto/exec.h>
 
@@ -248,6 +249,25 @@ void mgl_MGLSetState(GLcontext context, GLenum cap, GLboolean state) {
 	if (gl == QGL_SHARED_TEXTURE_PALETTE_EXT) client(context)->sharedPalette = state ? GL_TRUE : GL_FALSE;
 	else if (state) _glEnable(gl);
 	else _glDisable(gl);
+}
+
+/* glHint. QuarkTex NG's upscaling hints (gl/quarktex_upscale.h) go to the
+ * host as they are: their modes are numbers, not constants. Others as the
+ * generated entries do it: a target or mode MiniGL does not know skips the
+ * call. */
+void mgl_GLHint(GLcontext context, GLenum target, GLenum mode) {
+	unsigned int t, m;
+	if (target == GL_QUARKTEX_UPSCALE_HINT || target == GL_QUARKTEX_UPSCALE_SHARPNESS_HINT) {
+		_glHint(target, mode);
+		return;
+	}
+	t = mgl_enum(target);
+	m = mgl_enum(mode);
+	if ((t & QT_MGL_ONLY) == QT_MGL_ONLY || (m & QT_MGL_ONLY) == QT_MGL_ONLY) {
+		mgl_unknown("GLHint");
+		return;
+	}
+	_glHint(t, m);
 }
 
 GLboolean mgl_GLIsEnabled(GLcontext context, GLenum cap) {

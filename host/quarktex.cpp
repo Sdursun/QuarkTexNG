@@ -18,6 +18,8 @@
 #include "gldecode.h"
 #include "ffp.h"
 #include "present.h"
+#include "upscale.h"
+#include "quarktex_upscale.h"
 
 // Must match QT_PROTOCOL_VERSION in gl/gl.c.
 #define QT_PROTOCOL_VERSION 12
@@ -112,6 +114,8 @@ namespace {
 		ffp::Context* ffp; // Warp3D (OpenGL 3.3 core) only
 		bool offscreen;
 		present::Framebuffer framebuffer; // offscreen only
+		upscale::State upscaler; // glHint(GL_QUARKTEX_UPSCALE_HINT), offscreen only
+		int upscaleSharpness;    // RCAS's, in hundredths of stops
 		std::string label; // frame capture
 		int frames;
 		unsigned long swaps;
@@ -154,6 +158,13 @@ namespace {
 
 // The framebuffer an OpenGL ES program's framebuffer 0 stands for: the
 // current offscreen context's framebuffer object, 0 for a window's own.
+void qt_upscale_hint(uint32_t target, uint32_t mode) {
+	if (!active || !active->offscreen) return;
+	if (target == GL_QUARKTEX_UPSCALE_SHARPNESS_HINT) active->upscaleSharpness = static_cast<int>(mode) + 1;
+	else upscale::run(active->upscaler, active->framebuffer, static_cast<int>(mode),
+		active->upscaleSharpness ? active->upscaleSharpness - 1 : 20);
+}
+
 unsigned int qt_default_framebuffer() {
 	return active && active->offscreen ? active->framebuffer.fbo : 0;
 }
@@ -263,6 +274,7 @@ namespace {
 		if (c->gl) {
 			if (wglMakeCurrent(c->deviceContext, c->gl)) {
 				if (c->ffp) ffp::destroy(c->ffp);
+				upscale::destroy(c->upscaler);
 				present::destroy(c->framebuffer);
 				qt_ogles2_forget_context();
 				ffp::makeCurrent(0);
