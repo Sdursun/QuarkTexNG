@@ -86,6 +86,34 @@ void w3d_describe(W3D_Context *context, struct BitMap *bitmap, int yoffset) {
 	context->maxtexwidthp = context->maxtexheightp = 2048;
 }
 
+/* QT_W3D_SYNC for the bitmap W3D_LockHardware has locked (Hardware.c):
+ * the frame's rectangle from the draw region's y offset. */
+void w3d_sync(QtContext *qt, ULONG mode) {
+	LONG width, height, top = qt->context.yoffset;
+	ULONG *w;
+	if (!qt->hwLock) return;
+	bitmapSize(qt->lockedBitmap, &width, &height);
+	if (top < 0 || top >= height) return;
+	if (width > qt->width) width = qt->width;
+	height -= top;
+	if (height > qt->height) height = qt->height;
+	selectContext(qt->host);
+	w = qt_reserve(12);
+	w[0] = (QT_W3D_SYNC << 16) | 12;
+	w[1] = mode;
+	w[2] = qt->lockedMemory;
+	w[3] = qt->lockedBytesPerRow;
+	w[4] = qt->lockedFormat;
+	w[5] = p96GetBitMapAttr(qt->lockedBitmap, P96BMA_WIDTH);
+	w[6] = p96GetBitMapAttr(qt->lockedBitmap, P96BMA_HEIGHT);
+	w[7] = 0;
+	w[8] = top;
+	w[9] = width;
+	w[10] = height;
+	w[11] = qt->height;
+	qt_flush();
+}
+
 void w3d_present(QtContext *qt) {
 	if (!qt->offscreen || !qt->dirty) return;
 	qt->dirty = 0;
@@ -196,7 +224,8 @@ W3D_Context *W3D_CreateContext(__REGA0(ULONG *error),__REGA1(struct TagItem *CCT
 	}
 	context = &qt->context;
 	context->queue = (W3D_Queue*) malloc(sizeof(W3D_Queue));
-	context->drawmem = malloc(4 * 800 * 600);
+	context->drawmem = qt->shadow = malloc(4 * 800 * 600);
+	qt->shadowSize = qt->shadow ? 4 * 800 * 600 : 0;
 	context->globaltexenvcolor[0] = 0.0; context->globaltexenvcolor[1] = 0.0; context->globaltexenvcolor[2] = 0.0; context->globaltexenvcolor[3] = 0.0;
 
 	for (; CCTags->ti_Tag != TAG_DONE; ++CCTags) {
@@ -235,7 +264,7 @@ W3D_Context *W3D_CreateContext(__REGA0(ULONG *error),__REGA1(struct TagItem *CCT
 
 	/* No host library (native_code off, DLL missing or wrong version). */
 	if (!qt->host) {
-		free(context->drawmem);
+		free(qt->shadow);
 		free(context->queue);
 		FreeVec(qt);
 		if (error) *error = W3D_NODRIVER;
@@ -273,11 +302,16 @@ void W3D_DestroyContext(__REGA0(W3D_Context *context)) {
 	}
 	unpatch(QT(context));
 	Permit();
+	if (QT(context)->hwLock) p96UnlockBitMap(QT(context)->lockedBitmap, QT(context)->hwLock);
 	/* The textures the application left (0.53 kept them allocated). */
 	W3D_FreeAllTexObj(context);
 	w3d_select(context);
 	freeContext();
-	free(context->drawmem);
+	{
+		int i;
+		for (i = 0; i < 4; ++i) free(QT(context)->retired[i]);
+	}
+	free(QT(context)->shadow);
 	free(context->queue);
 	FreeVec(QT(context));
 }

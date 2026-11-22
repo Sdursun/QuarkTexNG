@@ -26,6 +26,20 @@ typedef struct QtContext {
 	int offscreen, dirty;
 	struct BitMap *bitmap;
 	int yoffset;
+	/* W3D_LockHardware locks the draw region's bitmap and points drawmem at
+	 * its memory, as a Warp3D card's driver does (Hardware.c). An
+	 * application that writes there itself (seen as a lock with no Warp3D
+	 * command in it: FreeSpace's 2D screens) has its frame and the bitmap
+	 * kept in step from then on (QT_W3D_SYNC at every lock and unlock).
+	 * shadow: drawmem when there is no bitmap to lock. */
+	APTR shadow, retired[4]; /* buffers outgrown, freed with the context */
+	ULONG shadowSize;
+	LONG hwLock;
+	struct BitMap *lockedBitmap;
+	ULONG lockedMemory, lockedBytesPerRow, lockedFormat;
+	int commandsInLock, cpuDraws, synced;
+	int lastDrew; /* the last command drew: the next drawing is not a new run */
+	struct BitMap *syncedBitmap; /* the bitmap the frame was last in step with */
 } QtContext;
 
 #define QT(context) ((QtContext*) (context))
@@ -35,13 +49,25 @@ static inline void w3d_select(W3D_Context *context) {
 	selectContext(QT(context)->host);
 }
 
+/* QT_W3D_SYNC with the locked bitmap (Context.c). */
+void w3d_sync(QtContext *qt, ULONG mode);
+/* drawmem outside a bitmap lock: a buffer of bprow x height bytes (Hardware.c). */
+void w3d_shadow(QtContext *qt);
+
 /* Starts a Warp3D command for the context with the given number of argument
  * words in the command buffer and returns where the arguments go. */
 static inline ULONG *w3d_command(W3D_Context *context, ULONG opcode, ULONG words) {
 	ULONG *w;
+	QtContext *qt = QT(context);
+	++qt->commandsInLock;
 	if (opcode == QT_W3D_DRAW_BEGIN || opcode == QT_W3D_DRAW || opcode == QT_W3D_DRAW_ARRAY || opcode == QT_W3D_CLEAR) {
-		QT(context)->dirty = 1;
+		/* What the application wrote before a run of drawing goes under
+		 * it (Hardware.c): FreeSpace draws its 2D between its 3D. */
+		if (qt->hwLock && qt->cpuDraws && !qt->lastDrew) w3d_sync(qt, QT_W3D_SYNC_IN);
+		qt->dirty = 1;
 	}
+	qt->lastDrew = opcode == QT_W3D_DRAW_BEGIN || opcode == QT_W3D_DRAW || opcode == QT_W3D_DRAW_ARRAY || opcode == QT_W3D_CLEAR ||
+		opcode == QT_W3D_VERTICES || opcode == QT_W3D_DRAW_END;
 	w3d_select(context);
 	w = qt_reserve(words + 1);
 	w[0] = (opcode << 16) | (words + 1);

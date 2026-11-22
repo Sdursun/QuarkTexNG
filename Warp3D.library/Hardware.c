@@ -8,13 +8,89 @@ ULONG W3D_CheckDriver(void) {
 	LOG;
 	return W3D_DRIVER_3DHW;
 }
+/* A card's driver locks the draw region and sets drawmem to its memory, and
+ * some programs draw there themselves between W3D_LockHardware and
+ * W3D_UnLockHardware (FreeSpace: its 2D screens and bitmaps; before 1.2
+ * drawmem was a buffer nobody showed). An offscreen context (the host
+ * draws) gets drawmem pointing at the locked bitmap the same way. Once a
+ * lock had no Warp3D command in it (the program wrote there), every lock
+ * puts the frame drawn so far into the bitmap (or, on another bitmap than
+ * the last one, takes all of that bitmap into the frame) and every unlock
+ * puts what the program changed there over the frame (QT_W3D_SYNC), so its
+ * 2D and the host's 3D end up in the order they were made; what it writes
+ * before a run of drawing commands goes under that run (w3d.h; FreeSpace's
+ * briefing: its 2D, a clear of the map, the map, more 2D, the text).
+ * Outside the lock, or with a bitmap that cannot be locked, drawmem is a
+ * buffer of the draw region's size that nothing shows: a pointer kept past
+ * the unlock wrote into a closed screen's memory (FreeSpace's loading
+ * screen; the file system then looped over its broken buffers). */
+void w3d_shadow(QtContext *qt) {
+	W3D_Context *context = &qt->context;
+	ULONG size = (ULONG) (context->bprow > 0 ? context->bprow : 0) * (ULONG) (context->height > 0 ? context->height + context->yoffset : 0);
+	if (size < 4 * 800 * 600) size = 4 * 800 * 600;
+	if (size > qt->shadowSize) {
+		/* The smaller one stays allocated until the context goes: the
+		 * program may still hold its address. */
+		int i;
+		for (i = 0; i < 4 && qt->retired[i]; ++i) ;
+		if (i < 4) {
+			APTR bigger = malloc(size);
+			if (bigger) {
+				qt->retired[i] = qt->shadow;
+				qt->shadow = bigger;
+				qt->shadowSize = size;
+			}
+		}
+	}
+	context->drawmem = qt->shadow;
+}
+
 ULONG W3D_LockHardware(__REGA0(W3D_Context *context)) {
+	QtContext *qt = QT(context);
+	struct BitMap *bitmap = context->drawregion;
 	LOG;
+	if (!qt->hwLock && qt->offscreen && bitmap && presentable(bitmap)) {
+		struct RenderInfo info;
+		LONG lock = p96LockBitMap(bitmap, (UBYTE *) &info, sizeof(info));
+		if (lock) {
+			qt->hwLock = lock;
+			qt->lockedBitmap = bitmap;
+			qt->lockedMemory = (ULONG) info.Memory;
+			qt->lockedBytesPerRow = (ULONG) info.BytesPerRow;
+			qt->lockedFormat = (ULONG) info.RGBFormat;
+			context->drawmem = info.Memory;
+			/* Another bitmap than at the last sync (double buffering:
+			 * W3D_SetDrawRegion has presented the frame into the other
+			 * one): this bitmap holds what a card would have drawn into
+			 * it, so the frame starts from all of it. */
+			if (qt->cpuDraws) {
+				w3d_sync(qt, qt->syncedBitmap == bitmap ? QT_W3D_SYNC_OUT : QT_W3D_SYNC_ALL);
+				qt->synced = 1;
+				qt->syncedBitmap = bitmap;
+			}
+		}
+	}
+	if (!qt->hwLock) w3d_shadow(qt);
+	qt->commandsInLock = 0;
+	qt->lastDrew = 0;
 	context->HWlocked = W3D_TRUE;
 	return W3D_SUCCESS;
 }
 void W3D_UnLockHardware(__REGA0(W3D_Context *context)) {
+	QtContext *qt = QT(context);
 	LOG;
+	if (qt->hwLock) {
+		if (!qt->commandsInLock) qt->cpuDraws = 1;
+		if (qt->cpuDraws) {
+			w3d_sync(qt, qt->synced && qt->syncedBitmap == qt->lockedBitmap ? QT_W3D_SYNC_IN : QT_W3D_SYNC_ALL);
+			qt->synced = 1;
+			qt->syncedBitmap = qt->lockedBitmap;
+			qt->dirty = 1;
+		}
+		p96UnlockBitMap(qt->lockedBitmap, qt->hwLock);
+		qt->hwLock = 0;
+		w3d_shadow(qt);
+	}
 	context->HWlocked = W3D_FALSE;
 }
 void W3D_WaitIdle(__REGA0(W3D_Context *context)) {

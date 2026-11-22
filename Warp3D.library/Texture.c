@@ -103,12 +103,22 @@ W3D_Texture *W3D_AllocTexObj(__REGA0(W3D_Context *context), __REGA1(ULONG *error
 		w[4] = (ULONG) tex->palette;
 		((Texture*) tex->driver)->glID = qt_flush();
 	}
+	/* Warp3D's default filter is W3D_NEAREST (the host creates textures
+	 * with GL_LINEAR). FreeSpace never sets one: its 9-pixel font blurred. */
+	{
+		ULONG *w = w3d_command(context, QT_W3D_TEX_FILTER, 3);
+		((Texture*) tex->driver)->MinFilter = ((Texture*) tex->driver)->MagFilter = GL_NEAREST;
+		w[0] = ((Texture*) tex->driver)->glID;
+		w[1] = GL_NEAREST;
+		w[2] = GL_NEAREST;
+	}
 	if (error) *error = W3D_SUCCESS;
 	return tex;
 }
 
 void W3D_FreeTexObj(__REGA0(W3D_Context *context), __REGA1(W3D_Texture *texture)) {
 	LOG;
+	if (!texture) return;
 	if (texture->link.ln_Pred == NULL) { QT(context)->textures = texture->link.ln_Succ; if (QT(context)->textures != NULL) QT(context)->textures->ln_Pred = NULL; }
 	if (texture->link.ln_Succ == NULL && texture->link.ln_Pred != NULL) texture->link.ln_Pred->ln_Succ = NULL;
 	if (texture->link.ln_Pred != NULL && texture->link.ln_Succ != NULL) {
@@ -133,6 +143,7 @@ void W3D_FlushTextures(__REGA0(W3D_Context *context)) {
 ULONG W3D_SetFilter(__REGA0(W3D_Context *context), __REGA1(W3D_Texture *texture), __REGD0(ULONG MinFilter), __REGD1(ULONG MagFilter)) {
 	ULONG *w;
 	LOG;
+	if (!texture || MinFilter >= sizeof(filter) / sizeof(filter[0]) || MagFilter >= sizeof(filter) / sizeof(filter[0])) return W3D_ILLEGALINPUT;
 	((Texture*) texture->driver)->MinFilter = filter[MinFilter];
 	((Texture*) texture->driver)->MagFilter = filter[MagFilter];
 	w = w3d_command(context, QT_W3D_TEX_FILTER, 3);
@@ -148,29 +159,40 @@ static inline ULONG f2l(float f) {
 	return u.l;
 }
 
+/* texture NULL: the environment of every texture (FreeSpace calls it so at
+ * the start; the host's texture environment is global anyway). envcolor is
+ * only needed for W3D_BLEND and may be NULL otherwise. Until 1.2 a NULL
+ * texture made it write 20 bytes to an address read from 0x8E. */
 ULONG W3D_SetTexEnv(__REGA0(W3D_Context *context), __REGA1(W3D_Texture *texture), __REGD1(ULONG envparam), __REGA2(W3D_Color *envcolor)) {
-	Texture *t = (Texture*) texture->driver;
+	static const W3D_Color none = {0, 0, 0, 0};
+	Texture *t = texture ? (Texture*) texture->driver : NULL;
+	const W3D_Color *color = envcolor ? envcolor : &none;
 	ULONG *w;
 	LOG;
-	t->envparam = envparam;
-	t->envcolor = *envcolor;
+	if (t) {
+		t->envparam = envparam;
+		t->envcolor = *color;
+	}
 	w = w3d_command(context, QT_W3D_TEX_ENV, 6);
-	w[0] = t->glID;
+	w[0] = t ? t->glID : 0;
 	w[1] = envparam;
-	w[2] = f2l(t->envcolor.r);
-	w[3] = f2l(t->envcolor.g);
-	w[4] = f2l(t->envcolor.b);
-	w[5] = f2l(t->envcolor.a);
+	w[2] = f2l(color->r);
+	w[3] = f2l(color->g);
+	w[4] = f2l(color->b);
+	w[5] = f2l(color->a);
 	return W3D_SUCCESS;
 }
 
 ULONG W3D_SetWrapMode(__REGA0(W3D_Context *context), __REGA1(W3D_Texture *texture), __REGD0(ULONG s_mode), __REGD1(ULONG t_mode), __REGA2(W3D_Color *bordercolor)) {
-	Texture *t = (Texture*) texture->driver;
+	static const W3D_Color none = {0, 0, 0, 0};
+	Texture *t;
 	ULONG *w;
 	LOG;
+	if (!texture || s_mode >= sizeof(wrap) / sizeof(wrap[0]) || t_mode >= sizeof(wrap) / sizeof(wrap[0])) return W3D_ILLEGALINPUT;
+	t = (Texture*) texture->driver;
 	t->s_mode = wrap[s_mode];
 	t->t_mode = wrap[t_mode];
-	t->bordercolor = *bordercolor;
+	t->bordercolor = bordercolor ? *bordercolor : none;
 	w = w3d_command(context, QT_W3D_TEX_WRAP, 7);
 	w[0] = t->glID;
 	w[1] = t->s_mode;
@@ -200,6 +222,7 @@ static void updateTexture(W3D_Context *context, W3D_Texture *texture, void *imag
 
 ULONG W3D_UpdateTexImage(__REGA0(W3D_Context *context), __REGA1(W3D_Texture *texture), __REGA2(void *teximage), __REGD1(int level), __REGA3(ULONG *palette)) {
 	LOG;
+	if (!texture) return W3D_ILLEGALINPUT;
 	texture->texsource = teximage;
 	if (palette) texture->palette = palette;
 	updateTexture(context, texture, teximage, 0, 0, texture->texwidth, texture->texheight, 0);
@@ -210,6 +233,7 @@ ULONG W3D_UpdateTexImage(__REGA0(W3D_Context *context), __REGA1(W3D_Texture *tex
  * uploaded texsource instead and ignored calls with srcbpr != 0. */
 ULONG W3D_UpdateTexSubImage(__REGA0(W3D_Context *context), __REGA1(W3D_Texture *texture), __REGA2(void *teximage), __REGD1(ULONG level), __REGA3(ULONG *palette), __REGA4(W3D_Scissor* scissor), __REGD0(ULONG srcbpr)) {
 	LOG;
+	if (!texture || !scissor) return W3D_ILLEGALINPUT;
 	if (palette) texture->palette = palette;
 	updateTexture(context, texture, teximage, scissor->left, scissor->top, scissor->width, scissor->height, srcbpr);
 	return W3D_SUCCESS;

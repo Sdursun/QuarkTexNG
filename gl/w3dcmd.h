@@ -131,4 +131,20 @@
  * alpha ignored), mode (W3D_CHROMATEST_NONE...). */
 #define QT_W3D_CHROMA 0x8021
 
+/* An application writing into the draw region itself through
+ * W3D_Context.drawmem (FreeSpace's 2D screens), synchronous (the bitmap is
+ * locked; Warp3D.library/Hardware.c): mode (SYNC_OUT at W3D_LockHardware:
+ * the frame goes into the bitmap and the host keeps the bytes written;
+ * SYNC_IN at W3D_UnLockHardware and before a run of drawing: the pixels
+ * changed since go over the frame; SYNC_ALL: all of them, for a bitmap
+ * the frame was not in step with); the QtTarget words address, bytes per
+ * row, Picasso96 RGBFormat, bitmap width and height, left, top, width,
+ * height of the rectangle (the frame's top-left corner); the frame's
+ * height. A host before 1.2 logs it as a bad command and draws as
+ * before. */
+#define QT_W3D_SYNC 0x8022
+#define QT_W3D_SYNC_OUT 0
+#define QT_W3D_SYNC_IN 1
+#define QT_W3D_SYNC_ALL 2
+
 #endif

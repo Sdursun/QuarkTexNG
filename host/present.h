@@ -87,6 +87,39 @@ namespace present {
 		}
 	}
 
+	// The other way: count pixels of the format into B, G, R, A bytes (alpha
+	// 255), for pictures read from Amiga bitmaps (Warp3D's underlay).
+	template <int G, bool RedHigh, bool BigEndian>
+	inline void expand16(const uint8_t* src, uint8_t* bgra, int count) {
+		for (int i = 0; i < count; ++i, src += 2, bgra += 4) {
+			uint32_t v = BigEndian ? (uint32_t(src[0]) << 8) | src[1] : (uint32_t(src[1]) << 8) | src[0];
+			uint32_t high = (v >> (5 + G)) & 31, mid = (v >> 5) & ((1u << G) - 1), low = v & 31;
+			uint8_t h = static_cast<uint8_t>((high << 3) | (high >> 2)), l = static_cast<uint8_t>((low << 3) | (low >> 2));
+			uint8_t g = G == 6 ? static_cast<uint8_t>((mid << 2) | (mid >> 4)) : static_cast<uint8_t>((mid << 3) | (mid >> 2));
+			bgra[0] = RedHigh ? l : h;
+			bgra[1] = g;
+			bgra[2] = RedHigh ? h : l;
+			bgra[3] = 255;
+		}
+	}
+
+	inline void expandRow(const uint8_t* src, uint8_t* bgra, int count, uint32_t format) {
+		switch (format) {
+		case B8G8R8A8: for (int i = 0; i < count; ++i, src += 4, bgra += 4) { bgra[0] = src[0]; bgra[1] = src[1]; bgra[2] = src[2]; bgra[3] = 255; } return;
+		case A8B8G8R8: for (int i = 0; i < count; ++i, src += 4, bgra += 4) { bgra[0] = src[1]; bgra[1] = src[2]; bgra[2] = src[3]; bgra[3] = 255; } return;
+		case R8G8B8A8: for (int i = 0; i < count; ++i, src += 4, bgra += 4) { bgra[0] = src[2]; bgra[1] = src[1]; bgra[2] = src[0]; bgra[3] = 255; } return;
+		case A8R8G8B8: for (int i = 0; i < count; ++i, src += 4, bgra += 4) { bgra[0] = src[3]; bgra[1] = src[2]; bgra[2] = src[1]; bgra[3] = 255; } return;
+		case R8G8B8: for (int i = 0; i < count; ++i, src += 3, bgra += 4) { bgra[0] = src[2]; bgra[1] = src[1]; bgra[2] = src[0]; bgra[3] = 255; } return;
+		case B8G8R8: for (int i = 0; i < count; ++i, src += 3, bgra += 4) { bgra[0] = src[0]; bgra[1] = src[1]; bgra[2] = src[2]; bgra[3] = 255; } return;
+		case R5G6B5: expand16<6, true, true>(src, bgra, count); return;
+		case R5G6B5PC: expand16<6, true, false>(src, bgra, count); return;
+		case R5G5B5: expand16<5, true, true>(src, bgra, count); return;
+		case R5G5B5PC: expand16<5, true, false>(src, bgra, count); return;
+		case B5G6R5PC: expand16<6, false, false>(src, bgra, count); return;
+		case B5G5R5PC: expand16<5, false, false>(src, bgra, count); return;
+		}
+	}
+
 	// Where a frame goes: the words of a QtTarget, already in host order.
 	// gl/gl.c's QtClipTarget: the visible parts of a window, in bitmap
 	// coordinates (MinX, MinY, MaxX, MaxY); rects 0: all of the rectangle.

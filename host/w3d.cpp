@@ -8,7 +8,33 @@
 // QT_GL pointing to recording stubs.
 #ifndef QT_TEST
 #include "ffp.h"
+#include "present.h"
 #define QT_GL(name) ffp::name
+#ifndef GL_READ_FRAMEBUFFER
+#define GL_READ_FRAMEBUFFER 0x8CA8
+#define GL_DRAW_FRAMEBUFFER 0x8CA9
+#define GL_READ_FRAMEBUFFER_BINDING 0x8CAA
+#define GL_DRAW_FRAMEBUFFER_BINDING 0x8CA6
+#define GL_COLOR_ATTACHMENT0 0x8CE0
+#endif
+#ifndef GL_ACTIVE_TEXTURE
+#define GL_ACTIVE_TEXTURE 0x84E0
+#define GL_TEXTURE0 0x84C0
+#endif
+#ifndef GL_PIXEL_UNPACK_BUFFER
+#define GL_PIXEL_UNPACK_BUFFER 0x88EC
+#define GL_PIXEL_UNPACK_BUFFER_BINDING 0x88EF
+#endif
+#ifndef GL_UNPACK_ROW_LENGTH
+#define GL_UNPACK_ROW_LENGTH 0x0CF2
+#endif
+#ifndef GL_PIXEL_PACK_BUFFER
+#define GL_PIXEL_PACK_BUFFER 0x88EB
+#define GL_PIXEL_PACK_BUFFER_BINDING 0x88ED
+#endif
+#ifndef GL_BGRA
+#define GL_BGRA 0x80E1
+#endif
 #endif
 #include <cstdio>
 #include <map>
@@ -336,6 +362,187 @@ namespace {
 			}
 		}
 	}
+
+#ifndef QT_TEST
+	// SYNC (Warp3D.library's Hardware.c, gl/w3dcmd.h): an application that
+	// writes into the draw region itself through W3D_Context.drawmem, as on a
+	// Warp3D card, whose 3D drawing lands in that same bitmap. Word 1:
+	// QT_W3D_SYNC_OUT: the framebuffer's picture goes into the bitmap's
+	// rectangle and the bytes written are kept; QT_W3D_SYNC_IN: the pixels of
+	// the rectangle that differ from the kept bytes (what the application
+	// wrote meanwhile) go over the picture; QT_W3D_SYNC_ALL: all of them.
+	// After an "in" the bytes there are kept. Words 2-10: the QtTarget
+	// (address, bytes per row, Picasso96 RGBFormat, bitmap width and height,
+	// left, top, width, height); word 11: the framebuffer's height. The
+	// rectangle is the framebuffer's top-left corner. Compared in the
+	// bitmap's own format, so 16-bit rounding is no change; only the band of
+	// rows that changed is read back and written. Kept per OpenGL context.
+	struct Kept {
+		uint32_t address, bytesPerRow, format;
+		int32_t left, top, width, height;
+		std::vector<uint8_t> bytes;
+	};
+	std::map<HGLRC, Kept> kept;
+
+	struct PixelState {
+		GLint drawFbo, readFbo, packBuffer, unpackBuffer, packAlignment, packRowLength, packSwap, unpackAlignment, unpackRowLength, unpackSwap;
+		GLboolean scissor;
+		void save() {
+			glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
+			glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
+			glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &packBuffer);
+			glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBuffer);
+			glGetIntegerv(GL_PACK_ALIGNMENT, &packAlignment);
+			glGetIntegerv(GL_PACK_ROW_LENGTH, &packRowLength);
+			glGetIntegerv(GL_PACK_SWAP_BYTES, &packSwap);
+			glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpackAlignment);
+			glGetIntegerv(GL_UNPACK_ROW_LENGTH, &unpackRowLength);
+			glGetIntegerv(GL_UNPACK_SWAP_BYTES, &unpackSwap);
+			scissor = glIsEnabled(GL_SCISSOR_TEST);
+			gl3::BindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+			gl3::BindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+			glPixelStorei(GL_PACK_ALIGNMENT, 1);
+			glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+			glPixelStorei(GL_PACK_SWAP_BYTES, GL_FALSE);
+			glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+			glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+			glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_FALSE);
+		}
+		void restore() {
+			gl3::BindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+			gl3::BindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
+			gl3::BindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(packBuffer));
+			gl3::BindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpackBuffer));
+			glPixelStorei(GL_PACK_ALIGNMENT, packAlignment);
+			glPixelStorei(GL_PACK_ROW_LENGTH, packRowLength);
+			glPixelStorei(GL_PACK_SWAP_BYTES, packSwap);
+			glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlignment);
+			glPixelStorei(GL_UNPACK_ROW_LENGTH, unpackRowLength);
+			glPixelStorei(GL_UNPACK_SWAP_BYTES, unpackSwap);
+			if (scissor) glEnable(GL_SCISSOR_TEST);
+		}
+	};
+
+	// The framebuffer's top-left width x height pixels as B, G, R, A rows,
+	// bottom-up.
+	void readFrame(const PixelState& state, int32_t width, int32_t height, int32_t frameHeight, std::vector<uint8_t>& bgra) {
+		bgra.resize(static_cast<size_t>(width) * height * 4);
+		gl3::BindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(state.drawFbo));
+		glReadPixels(0, frameHeight - height, width, height, GL_BGRA, GL_UNSIGNED_BYTE, &bgra[0]);
+	}
+
+	// Bottom-up B, G, R, A rows into the framebuffer at row y (from the
+	// bottom), with glBlitFramebuffer (only the scissor test affects it,
+	// switched off).
+	void writeBand(const PixelState& state, int32_t width, int32_t height, int32_t y, const std::vector<uint8_t>& bgra) {
+		GLint active = 0, bound = 0;
+		glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+		gl3::ActiveTexture(GL_TEXTURE0);
+		glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+		GLuint texture = 0, fbo = 0;
+		glGenTextures(1, &texture);
+		glBindTexture(GL_TEXTURE_2D, texture);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_BGRA, GL_UNSIGNED_BYTE, &bgra[0]);
+		gl3::GenFramebuffers(1, &fbo);
+		gl3::BindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+		gl3::FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+		gl3::BindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(state.drawFbo));
+		glDisable(GL_SCISSOR_TEST);
+		gl3::BlitFramebuffer(0, 0, width, height, 0, y, width, y + height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		gl3::BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+		gl3::DeleteFramebuffers(1, &fbo);
+		glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(bound));
+		glDeleteTextures(1, &texture);
+		gl3::ActiveTexture(static_cast<GLenum>(active));
+	}
+
+	bool sync(const Command& c) {
+		uint32_t mode = c.u(1);
+		present::Target t = {};
+		t.address = c.u(2);
+		t.bytesPerRow = c.u(3);
+		t.format = c.u(4);
+		t.bitmapWidth = c.u(5);
+		t.bitmapHeight = c.u(6);
+		t.left = static_cast<int32_t>(c.u(7));
+		t.top = static_cast<int32_t>(c.u(8));
+		t.width = static_cast<int32_t>(c.u(9));
+		t.height = static_cast<int32_t>(c.u(10));
+		int32_t frameHeight = static_cast<int32_t>(c.u(11));
+		int bpp = present::bytesPerPixel(t.format);
+		if (!bpp || t.left < 0 || t.top < 0 || t.width <= 0 || t.height <= 0 || t.width > 8192 || t.height > 8192 ||
+				t.height > frameHeight || t.left + t.width > static_cast<int32_t>(t.bitmapWidth) ||
+				t.top + t.height > static_cast<int32_t>(t.bitmapHeight))
+			return true;
+		ffp::flush(); // primitives drawn before it go first
+		Kept& k = kept[wglGetCurrentContext()];
+		size_t rowBytes = static_cast<size_t>(t.width) * bpp;
+		auto row = [&](int32_t y) {
+			return static_cast<uint8_t*>(c.resolve(t.address + static_cast<uint32_t>(t.top + y) * t.bytesPerRow + static_cast<uint32_t>(t.left) * bpp));
+		};
+		static std::vector<uint8_t> bgra;
+		PixelState state;
+		state.save();
+		if (mode == 0) {
+			readFrame(state, t.width, t.height, frameHeight, bgra);
+			k.address = t.address; k.bytesPerRow = t.bytesPerRow; k.format = t.format;
+			k.left = t.left; k.top = t.top; k.width = t.width; k.height = t.height;
+			k.bytes.resize(rowBytes * t.height);
+			for (int32_t y = 0; y < t.height; ++y) {
+				uint8_t* dest = row(y);
+				uint8_t* copy = &k.bytes[rowBytes * y];
+				present::convertRow(&bgra[static_cast<size_t>(t.height - 1 - y) * t.width * 4], copy, t.width, t.format);
+				if (dest) memcpy(dest, copy, rowBytes);
+			}
+		}
+		else {
+			bool same = mode == 1 && k.address == t.address && k.bytesPerRow == t.bytesPerRow && k.format == t.format && k.left == t.left &&
+				k.top == t.top && k.width == t.width && k.height == t.height && k.bytes.size() == rowBytes * t.height;
+			// The rows that changed since the bytes were kept (all of them
+			// without a match): only their band is read back and written.
+			int32_t first = t.height, last = -1;
+			for (int32_t y = 0; y < t.height; ++y) {
+				const uint8_t* from = row(y);
+				if (!from) continue;
+				if (same && !memcmp(from, &k.bytes[rowBytes * y], rowBytes)) continue;
+				if (y < first) first = y;
+				last = y;
+			}
+			if (last >= 0) {
+				int32_t band = last - first + 1;
+				// The band, bottom-up, at its place in the framebuffer.
+				bgra.resize(static_cast<size_t>(t.width) * band * 4);
+				if (same) {
+					gl3::BindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(state.drawFbo));
+					glReadPixels(0, frameHeight - 1 - last, t.width, band, GL_BGRA, GL_UNSIGNED_BYTE, &bgra[0]);
+				}
+				for (int32_t y = first; y <= last; ++y) {
+					const uint8_t* from = row(y);
+					uint8_t* to = &bgra[static_cast<size_t>(last - y) * t.width * 4];
+					if (!from) continue;
+					if (!same) {
+						present::expandRow(from, to, t.width, t.format);
+						continue;
+					}
+					const uint8_t* before = &k.bytes[rowBytes * y];
+					for (int32_t x = 0; x < t.width; ++x)
+						if (memcmp(from + x * bpp, before + x * bpp, bpp)) present::expandRow(from + x * bpp, to + x * 4, 1, t.format);
+				}
+				writeBand(state, t.width, band, frameHeight - 1 - last, bgra);
+			}
+			// What is there now: the next "in" takes only what changes after it.
+			k.address = t.address; k.bytesPerRow = t.bytesPerRow; k.format = t.format;
+			k.left = t.left; k.top = t.top; k.width = t.width; k.height = t.height;
+			k.bytes.resize(rowBytes * t.height);
+			for (int32_t y = 0; y < t.height; ++y) {
+				const uint8_t* from = row(y);
+				if (from) memcpy(&k.bytes[rowBytes * y], from, rowBytes);
+			}
+		}
+		state.restore();
+		return true;
+	}
+#endif
 
 	// One colour channel of an ARGB word, as Drawing.c computed it.
 	float channel(uint32_t color, int shift) {
@@ -672,6 +879,14 @@ bool decode(const Command& c, int32_t& result) {
 		}
 		return true;
 	}
+
+	case QT_W3D_SYNC:
+		if (c.words != 12) return false;
+#ifndef QT_TEST
+		return sync(c);
+#else
+		return true;
+#endif
 
 	case QT_W3D_CHROMA: {
 		// Warp3D modes: W3D_CHROMATEST_NONE 1, _INCLUSIVE 2, _EXCLUSIVE 3.
