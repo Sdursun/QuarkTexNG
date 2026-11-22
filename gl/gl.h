@@ -110,42 +110,16 @@ extern int i;
 
 /* Byte order of count 16-, 32- or 64-bit elements, in place. The element size
  * comes from the macro, not from the pointer type, so void pointers work too
- * (0.53 stepped through those one byte at a time). */
-#define SWAP16(array, count)		\
-	for (i = 0; i < (count); ++i) {	\
-		bp = (char*) (array) + 2 * i;	\
-		b = bp[0];					\
-		bp[0] = bp[1];				\
-		bp[1] = b;					\
-	}
+ * (0.53 stepped through those one byte at a time). Bytes through char, which
+ * may alias any type. The counter and the byte are the macro's own: until
+ * 1.2 they were the library's globals i, bp and b, shared by every program
+ * using it at once, so a task switch in the middle could leave another
+ * program's array half turned or turned twice. */
+#define QT_SWAP_BYTES(array, count, size)						do {													long qt_n_ = (long) (count), qt_k_;					char *qt_p_ = (char*) (array);						for (; qt_n_ > 0; --qt_n_, qt_p_ += (size)) {				for (qt_k_ = 0; qt_k_ < (size) / 2; ++qt_k_) {					char qt_b_ = qt_p_[qt_k_];								qt_p_[qt_k_] = qt_p_[(size) - 1 - qt_k_];					qt_p_[(size) - 1 - qt_k_] = qt_b_;					}											}											} while (0)
 
-#define SWAP32(array, count)		\
-	for (i = 0; i < (count); ++i) {	\
-		bp = (char*) (array) + 4 * i;	\
-		b = bp[0];					\
-		bp[0] = bp[3];				\
-		bp[3] = b;					\
-		b = bp[1];					\
-		bp[1] = bp[2];				\
-		bp[2] = b;					\
-	}
-
-#define SWAP64(array, count)		\
-	for (i = 0; i < (count); ++i) {	\
-		bp = (char*) (array) + 8 * i;	\
-		b = bp[0];					\
-		bp[0] = bp[7];				\
-		bp[7] = b;					\
-		b = bp[1];					\
-		bp[1] = bp[6];				\
-		bp[6] = b;					\
-		b = bp[2];					\
-		bp[2] = bp[5];				\
-		bp[5] = b;					\
-		b = bp[3];					\
-		bp[3] = bp[4];				\
-		bp[4] = b;					\
-	}
+#define SWAP16(array, count) QT_SWAP_BYTES(array, count, 2)
+#define SWAP32(array, count) QT_SWAP_BYTES(array, count, 4)
+#define SWAP64(array, count) QT_SWAP_BYTES(array, count, 8)
 
 //#define PUSHREGS
 //#define POPREGS
