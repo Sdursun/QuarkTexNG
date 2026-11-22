@@ -37,8 +37,9 @@ compatibility contexts.
 
 ## Where it works
 
-- Offscreen contexts with a compatibility profile: minigl.library's and
-  agl.library's. Warp3D (core profile) and ogles2/ogles3 ignore it.
+- Offscreen contexts with a compatibility profile: minigl.library's
+  (tested) and agl.library's (its glHint passes the hint on unchanged; not
+  tested). Warp3D (core profile) and ogles2/ogles3 ignore it.
 - QuarkTex NG 1.2 and later. Older DLLs pass the hint to OpenGL, which
   answers GL_INVALID_ENUM; older minigl.library builds drop it ("skipped a
   call with an unknown constant" in the log). The picture then stays small
