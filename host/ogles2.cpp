@@ -462,10 +462,11 @@ namespace ogles2 {
 	// context gets, or the one of the context it shares with.
 	std::map<uintptr_t, uintptr_t> groups; // by host context
 	uintptr_t nextGroup = 1;
-	uintptr_t currentGroup() {
-		std::map<uintptr_t, uintptr_t>::const_iterator it = groups.find(currentGL());
-		return it == groups.end() ? currentGL() : it->second;
+	uintptr_t groupOf(uintptr_t gl) {
+		std::map<uintptr_t, uintptr_t>::const_iterator it = groups.find(gl);
+		return it == groups.end() ? gl : it->second;
 	}
+	uintptr_t currentGroup() { return groupOf(currentGL()); }
 	typedef std::pair<uintptr_t, GLuint> ShaderKey;
 	std::map<ShaderKey, std::string> sources;
 
@@ -742,9 +743,6 @@ namespace ogles2 {
 		std::map<uint32_t, UniformBinding> feedbackBuffers; // transform feedback buffers, by binding index
 		std::map<uint32_t, UniformBinding> storageBuffers;  // shader storage buffers (ES 3.1), by binding index
 		std::map<uint32_t, UniformBinding> atomicBuffers;   // atomic counter buffers (ES 3.1), by binding index
-		// Fake buffers whose word copy here (wordsOf) a dispatch or draw may
-		// have written since: newer than their bytes (syncBack).
-		std::set<uint32_t> gpuWritten;
 		std::map<uint32_t, GLuint> captures; // a fake buffer's host buffer transform feedback writes into
 		// Multisampling (QT_OGLES2_C_Msaa, see "MSAA" below): samples (0 =
 		// off), the multisampled stand-ins by the program's host framebuffer,
@@ -762,6 +760,12 @@ namespace ogles2 {
 	};
 	std::map<uintptr_t, PerGL> perGL;
 	std::vector<float> scratch;
+	// Fake buffers whose word copy (wordsOf) in one context, the writer
+	// given here, a dispatch or draw may have written since: newer than
+	// their bytes and than every other context's copy (syncBack). By buffer
+	// name, as the bytes are: a context sharing objects with the writer reads
+	// what it wrote.
+	std::map<uint32_t, uintptr_t> gpuWritten;
 
 	// --- MSAA ----------------------------------------------------------------
 	//
@@ -1148,13 +1152,20 @@ namespace ogles2 {
 	// A fake buffer a dispatch or draw may have written (gpuWritten): its
 	// word copy read back into its bytes, every word swapped, recorded as a
 	// change, with the word copy marked up to date with it.
-	void syncBack(PerGL& gl, uint32_t name) {
-		std::set<uint32_t>::iterator written = gl.gpuWritten.find(name);
-		if (written == gl.gpuWritten.end()) return;
-		gl.gpuWritten.erase(written);
+	void syncBack(PerGL&, uint32_t name) {
+		std::map<uint32_t, uintptr_t>::iterator written = gpuWritten.find(name);
+		if (written == gpuWritten.end()) return;
+		uintptr_t writer = written->second;
+		gpuWritten.erase(written);
+		// The writer's copy, read here: a context of its group sees its
+		// buffers (made with it as the one to share with). Another group
+		// cannot name the buffer in OpenGL ES.
+		if (writer != currentGL() && groupOf(writer) != currentGroup()) return;
+		std::map<uintptr_t, PerGL>::iterator w = perGL.find(writer);
+		if (w == perGL.end()) return;
 		std::vector<uint8_t>* b = buffer(name);
-		std::map<Layout, Cached>::iterator entry = gl.cached.find(wordsKey(name));
-		if (!b || b->size() < 4 || entry == gl.cached.end() || !entry->second.gl) return;
+		std::map<Layout, Cached>::iterator entry = w->second.cached.find(wordsKey(name));
+		if (!b || b->size() < 4 || entry == w->second.cached.end() || !entry->second.gl) return;
 		uint32_t size = static_cast<uint32_t>(b->size()) & ~3u;
 		QT_GL3(BindBuffer)(GL_COPY_READ_BUFFER, entry->second.gl);
 		QT_GL3(GetBufferSubData)(GL_COPY_READ_BUFFER, 0, static_cast<GLsizeiptr>(size), &(*b)[0]);
@@ -1172,8 +1183,13 @@ namespace ogles2 {
 			std::map<uint32_t, std::vector<uint8_t>>::const_iterator b = buffers.find(u->second.buffer);
 			if (b == buffers.end() || b->second.size() < 4) continue;
 			GLuint copy = 0;
-			if (gl.gpuWritten.count(u->second.buffer)) copy = gl.cached[wordsKey(u->second.buffer)].gl;
-			else copy = cachedArray(gl, wordsOf(u->second.buffer), 0, static_cast<uint32_t>(b->second.size() / 4) - 1, true);
+			std::map<uint32_t, uintptr_t>::const_iterator written = gpuWritten.find(u->second.buffer);
+			if (written != gpuWritten.end() && written->second == currentGL()) copy = gl.cached[wordsKey(u->second.buffer)].gl;
+			else {
+				// Written in another context: its words come back first.
+				if (written != gpuWritten.end()) syncBack(gl, u->second.buffer);
+				copy = cachedArray(gl, wordsOf(u->second.buffer), 0, static_cast<uint32_t>(b->second.size() / 4) - 1, true);
+			}
 			if (!copy) continue;
 			uint32_t size = u->second.size ? u->second.size : static_cast<uint32_t>(b->second.size()) - u->second.offset;
 			QT_GL3(BindBufferRange)(target, u->first, copy, static_cast<GLintptr>(u->second.offset), static_cast<GLsizeiptr>(size));
@@ -1190,10 +1206,11 @@ namespace ogles2 {
 	// After a dispatch or draw: the storage and atomic counter buffers bound
 	// may have been written.
 	void markWritten(PerGL& gl) {
+		uintptr_t current = currentGL();
 		for (std::map<uint32_t, UniformBinding>::const_iterator u = gl.storageBuffers.begin(); u != gl.storageBuffers.end(); ++u)
-			gl.gpuWritten.insert(u->second.buffer);
+			gpuWritten[u->second.buffer] = current;
 		for (std::map<uint32_t, UniformBinding>::const_iterator u = gl.atomicBuffers.begin(); u != gl.atomicBuffers.end(); ++u)
-			gl.gpuWritten.insert(u->second.buffer);
+			gpuWritten[u->second.buffer] = current;
 	}
 
 	bool bindBufferRange(const Command& c) {
@@ -1390,14 +1407,14 @@ namespace ogles2 {
 
 	void currentBytes(uint32_t name, bool replaced) {
 		PerGL& gl = perGL[currentGL()];
-		if (replaced) gl.gpuWritten.erase(name);
+		if (replaced) gpuWritten.erase(name);
 		else syncBack(gl, name);
 	}
 
 	void forgetBuffer(uint32_t name) {
 		uintptr_t current = currentGL();
+		gpuWritten.erase(name);
 		for (std::map<uintptr_t, PerGL>::iterator g = perGL.begin(); g != perGL.end(); ++g) {
-			g->second.gpuWritten.erase(name);
 			std::map<uint32_t, GLuint>::iterator capture = g->second.captures.find(name);
 			if (capture != g->second.captures.end()) {
 				if (g->first == current) QT_GL3(DeleteBuffers)(1, &capture->second);
@@ -1430,6 +1447,12 @@ namespace ogles2 {
 		std::map<uintptr_t, PerGL>::iterator it = perGL.find(key);
 		if (it != perGL.end()) {
 			PerGL& gl = it->second;
+			// What its dispatches and draws wrote last goes into the bytes
+			// before its copies are deleted.
+			std::vector<uint32_t> written;
+			for (std::map<uint32_t, uintptr_t>::const_iterator w = gpuWritten.begin(); w != gpuWritten.end(); ++w)
+				if (w->second == key) written.push_back(w->first);
+			for (size_t i = 0; i < written.size(); ++i) syncBack(gl, written[i]);
 			for (std::map<Layout, Cached>::iterator i = gl.cached.begin(); i != gl.cached.end(); ++i)
 				if (i->second.gl) QT_GL3(DeleteBuffers)(1, &i->second.gl);
 			for (int i = 0; i < QT_OGLES2_MAX_ATTRIBS; ++i)
@@ -2608,6 +2631,17 @@ void qt_ogles2_msaa_present() {
 
 void qt_ogles2_msaa_clear(uint32_t mask) {
 	ogles2::clearing(static_cast<GLbitfield>(mask));
+}
+
+void qt_ogles2_leave_context() {
+	// Another context of the group may read what this one's dispatches and
+	// draws wrote (syncBack): they finish before it is made current.
+	uintptr_t current = ogles2::currentGL();
+	for (std::map<uint32_t, uintptr_t>::const_iterator w = ogles2::gpuWritten.begin(); w != ogles2::gpuWritten.end(); ++w)
+		if (w->second == current) {
+			QT_GL(Finish)();
+			return;
+		}
 }
 
 void qt_ogles2_share_context(uintptr_t gl, uintptr_t with) {

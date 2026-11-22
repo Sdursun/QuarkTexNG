@@ -388,8 +388,20 @@ but never run; `OGLES2_CCT_SHARE_WITH` was taken and ignored.
   calls in the user's WinUAE: glDepthMask 0.032 -> 0.041 us, glUniform1f
   0.300 -> 0.322 us a call, about 0.1 ms in a frame of 5000 calls.
 
-Not done: buffers that a shader wrote (transform feedback, storage
-buffers) are read back only for the context that wrote them.
+- **Buffers a shader wrote, in another context.** A storage or atomic
+  counter buffer a dispatch or draw wrote lives in the writer's word copy
+  until something reads its bytes (syncBack). Which buffers were written
+  was kept per context, so a context sharing objects with the writer read
+  the old bytes and drew or dispatched with its own, older copy. The
+  record is now one for all contexts, by buffer name with the writer: any
+  context of the writer's group reads the writer's copy back first (the
+  shared contexts see its buffers), and before another host context is
+  made current the GPU finishes a context that has such writes outstanding
+  (`qt_ogles2_leave_context`, a glFinish only then). A context being
+  destroyed gives its outstanding writes back into the bytes first.
+  Transform feedback was not affected: glEndTransformFeedback copies back
+  at once. e03 checks it with two ES 3.1 contexts adding to one storage
+  buffer in turn.
 
 Verified in the user's WinUAE with the libraries from RAM: and the new DLLs:
 o01-o04 and e01-e05 pass, as do m01, a03, v01 and v04.

@@ -130,6 +130,7 @@ namespace {
 	// Makes the context's OpenGL context (and ffp state) current.
 	bool activate(Context* c) {
 		if (c == active) return true;
+		if (active) qt_ogles2_leave_context();
 		if (!wglMakeCurrent(c->deviceContext, c->gl)) {
 			logString("Warning: Could not activate a rendering context");
 			return false;

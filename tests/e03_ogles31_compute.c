@@ -3,8 +3,9 @@
  * ogles3.md, stage 3): an ES 3.1 context, a compute shader writing a shader
  * storage buffer and an atomic counter (read back on the 68k with
  * glMapBufferRange), glDispatchComputeIndirect, an image written with
- * imageStore, and a buffer a compute shader filled drawn as vertices with
- * glDrawArraysIndirect.
+ * imageStore, a buffer a compute shader filled drawn as vertices with
+ * glDrawArraysIndirect, and a storage buffer written in one context and
+ * read and written in another sharing its objects (OGLES3_CCT_SHARE_WITH).
  *
  * Built only when the ogles3 SDK is there (tests/Makefile).
  */
@@ -111,7 +112,7 @@ int main(void) {
 	struct Window *win;
 	void *ctx;
 	ULONG err = 0;
-	GLuint buf[5], tex, fbo, vao;
+	GLuint buf[5], tex, fbo, vao, adder;
 	static const GLuint zero[16] = {0};
 	static const GLuint groups[3] = {2, 1, 1};
 	static const GLuint draw[4] = {4, 1, 0, 0};
@@ -174,7 +175,8 @@ int main(void) {
 	/* Two groups of 4 by glDispatchComputeIndirect: the first 8 values. */
 	glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, buf[2]);
 	glBufferData(GL_DISPATCH_INDIRECT_BUFFER, sizeof(groups), groups, GL_STATIC_DRAW);
-	glUseProgram(program(shader(GL_COMPUTE_SHADER, add), 0));
+	adder = program(shader(GL_COMPUTE_SHADER, add), 0);
+	glUseProgram(adder);
 	glDispatchComputeIndirect(0);
 	glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
 	{
@@ -187,6 +189,43 @@ int main(void) {
 			glUnmapBuffer(GL_SHADER_STORAGE_BUFFER);
 		}
 		check("glDispatchComputeIndirect: 8 values added to", v[0] == 107 && v[7] == 128 && v[8] == 31 && v[15] == 52);
+	}
+
+	/* A second context sharing the objects: it adds 100 to what the first
+	 * one's shaders wrote, the first one reads that and adds 100 again, the
+	 * second reads the result. */
+	{
+		ULONG err2 = 0;
+		void *ctx2 = aglCreateContextTags2(&err2, OGLES3_CCT_WINDOW, (ULONG) win, OGLES3_CCT_PISTORM_ES_VERSION, 31,
+			OGLES3_CCT_SHARE_WITH, (ULONG) ctx, TAG_DONE);
+		check("a second ES 3.1 context sharing the objects opens", ctx2 != NULL);
+		if (ctx2) {
+			GLuint v[16];
+			const GLuint *m;
+			aglMakeCurrent(ctx2);
+			glBindBuffer(GL_SHADER_STORAGE_BUFFER, buf[0]);
+			glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, buf[0]);
+			glUseProgram(adder);
+			glDispatchCompute(4, 1, 1);
+			glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+			aglMakeCurrent(ctx);
+			memset(v, 0, sizeof(v));
+			m = (const GLuint *) glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, sizeof(v), GL_MAP_READ_BIT);
+			if (m) memcpy(v, m, sizeof(v));
+			glUnmapBuffer(GL_SHADER_STORAGE_BUFFER);
+			check("the first context reads what the second one's shader wrote", v[0] == 207 && v[7] == 228 && v[8] == 131 && v[15] == 152);
+			glUseProgram(adder);
+			glDispatchCompute(4, 1, 1);
+			glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+			aglMakeCurrent(ctx2);
+			memset(v, 0, sizeof(v));
+			m = (const GLuint *) glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, sizeof(v), GL_MAP_READ_BIT);
+			if (m) memcpy(v, m, sizeof(v));
+			glUnmapBuffer(GL_SHADER_STORAGE_BUFFER);
+			check("... adds to it, and the second context reads that", v[0] == 307 && v[7] == 328 && v[8] == 231 && v[15] == 252);
+			aglDestroyContext(ctx2);
+			aglMakeCurrent(ctx);
+		}
 	}
 
 	/* imageStore into a texture, read back through a framebuffer. */

@@ -99,6 +99,11 @@ void qt_ogles2_msaa_present();
 // blit into the real framebuffer had left behind.
 void qt_ogles2_msaa_clear(uint32_t mask);
 
+// Before another host context is made current: waits for the GPU writes of
+// the current one's dispatches and draws that a context sharing its objects
+// may read.
+void qt_ogles2_leave_context();
+
 // A new core OpenGL context (an HGLRC), sharing the objects of with's (0:
 // none): host/ogles2.cpp keeps shader sources per group of contexts that
 // share objects.
