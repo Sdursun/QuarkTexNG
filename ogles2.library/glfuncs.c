@@ -143,6 +143,29 @@ ULONG floatWord(GLfloat f) {
 	return u.l;
 }
 
+/*
+ * Queued entries (2026-11-23). As docs/phase3-command-buffer.md has it for
+ * the generic encoder: a call that takes only scalars and returns nothing
+ * stays in the command buffer until the next flush -- a call that returns
+ * something or hands the host Amiga memory, a context call (selectContext,
+ * swap, resize), a full buffer. ogles2's own entries all flushed at once
+ * before, a host round trip each: GZDoom's busy frames (Brutal Doom's
+ * title map) make ~10000 such calls (glBindTexture, glUseProgram, uniforms,
+ * glVertexAttrib4fv, draws). In WinUAE with Z3 fast RAM, queuing them took
+ * ~1 ms off a 60 ms frame (the round trips are cheap there; with the
+ * program in chip RAM, "megachip", each GL call cost ~2 us). ogles2.library
+ * only: ogles3.library's entries share these helpers and flush as before.
+ */
+#ifndef QT_OGLES3
+#define QT_QUEUE 1
+#else
+#define QT_QUEUE 0
+#endif
+
+static void endCommand(void) {
+	if (!QT_QUEUE) qt_flush();
+}
+
 LONG simple(ULONG subop, ULONG w0, ULONG w1) {
 	ULONG *w = qt_reserve(QT_OGLES2_SIMPLE_WORDS);
 	w[0] = ((ULONG) QT_OGLES2_SIMPLE << 16) | QT_OGLES2_SIMPLE_WORDS;
@@ -164,7 +187,14 @@ void ogles2_GLDetachShader(struct OGLES2Context *ctx, GLuint program, GLuint sha
 GLuint ogles2_GLCreateProgram(struct OGLES2Context *ctx) { return (GLuint) simple(QT_OGLES2_S_CreateProgram, 0, 0); }
 void ogles2_GLDeleteProgram(struct OGLES2Context *ctx, GLuint program) { simple(QT_OGLES2_S_DeleteProgram, program, 0); }
 void ogles2_GLLinkProgram(struct OGLES2Context *ctx, GLuint program) { simple(QT_OGLES2_S_LinkProgram, program, 0); }
-void ogles2_GLUseProgram(struct OGLES2Context *ctx, GLuint program) { simple(QT_OGLES2_S_UseProgram, program, 0); }
+void ogles2_GLUseProgram(struct OGLES2Context *ctx, GLuint program) {
+	ULONG *w = qt_reserve(QT_OGLES2_SIMPLE_WORDS);
+	w[0] = ((ULONG) QT_OGLES2_SIMPLE << 16) | QT_OGLES2_SIMPLE_WORDS;
+	w[1] = QT_OGLES2_S_UseProgram;
+	w[2] = program;
+	w[3] = 0;
+	endCommand();
+}
 void ogles2_GLValidateProgram(struct OGLES2Context *ctx, GLuint program) { simple(QT_OGLES2_S_ValidateProgram, program, 0); }
 GLboolean ogles2_GLIsShader(struct OGLES2Context *ctx, GLuint shader) { return (GLboolean) simple(QT_OGLES2_S_IsShader, shader, 0); }
 GLboolean ogles2_GLIsProgram(struct OGLES2Context *ctx, GLuint program) { return (GLboolean) simple(QT_OGLES2_S_IsProgram, program, 0); }
@@ -238,7 +268,7 @@ void uniform(ULONG subop, GLint location, ULONG w0, ULONG w1, ULONG w2, ULONG w3
 	w[4] = w1;
 	w[5] = w2;
 	w[6] = w3;
-	qt_flush();
+	endCommand();
 }
 
 void ogles2_GLUniform1f(struct OGLES2Context *ctx, GLint location, GLfloat v0) {
@@ -471,7 +501,19 @@ void ogles2_draw(struct OGLES2Context *ctx, GLenum mode, GLint first, GLsizei co
 	w[7] = (ULONG) instances;
 	w += 8;
 	for (i = 0; i < QT_OGLES2_MAX_ATTRIBS; ++i) w = attribWords(w, &ctx->attribs[i]);
-	qt_flush();
+	/* a draw that reads Amiga memory (a client-side array or indices) runs
+	   now, while that memory still holds them; one from buffers waits */
+	if (indexType && !ctx->elementArrayBuffer) {
+		qt_flush();
+		return;
+	}
+	for (i = 0; i < QT_OGLES2_MAX_ATTRIBS; ++i) {
+		if (ctx->attribs[i].enabled && !ctx->attribs[i].bufferName) {
+			qt_flush();
+			return;
+		}
+	}
+	endCommand();
 }
 
 void ogles2_GLDrawArrays(struct OGLES2Context *ctx, GLenum mode, GLint first, GLsizei count) {
@@ -545,33 +587,47 @@ LONG call(ULONG subop, ULONG w0, ULONG w1, ULONG w2, ULONG w3, ULONG w4) {
 	return ogles2_call10(subop, words);
 }
 
-void ogles2_GLBindTexture(struct OGLES2Context *ctx, GLenum target, GLuint texture) {
-	call(QT_OGLES2_C_BindTexture, target, texture, 0, 0, 0);
+/* call() for an entry that returns nothing: queued (see endCommand). */
+static void callq(ULONG subop, ULONG w0, ULONG w1, ULONG w2, ULONG w3, ULONG w4) {
+	ULONG *w = qt_reserve(QT_OGLES2_CALL_WORDS);
+	w[0] = ((ULONG) QT_OGLES2_CALL << 16) | QT_OGLES2_CALL_WORDS;
+	w[1] = subop;
+	w[2] = w0;
+	w[3] = w1;
+	w[4] = w2;
+	w[5] = w3;
+	w[6] = w4;
+	w[7] = w[8] = w[9] = w[10] = w[11] = 0;
+	endCommand();
 }
-void ogles2_GLActiveTexture(struct OGLES2Context *ctx, GLenum texture) { call(QT_OGLES2_C_ActiveTexture, texture, 0, 0, 0, 0); }
-void ogles2_GLGenerateMipmap(struct OGLES2Context *ctx, GLenum target) { call(QT_OGLES2_C_GenerateMipmap, target, 0, 0, 0, 0); }
+
+void ogles2_GLBindTexture(struct OGLES2Context *ctx, GLenum target, GLuint texture) {
+	callq(QT_OGLES2_C_BindTexture, target, texture, 0, 0, 0);
+}
+void ogles2_GLActiveTexture(struct OGLES2Context *ctx, GLenum texture) { callq(QT_OGLES2_C_ActiveTexture, texture, 0, 0, 0, 0); }
+void ogles2_GLGenerateMipmap(struct OGLES2Context *ctx, GLenum target) { callq(QT_OGLES2_C_GenerateMipmap, target, 0, 0, 0, 0); }
 void ogles2_GLTexParameteri(struct OGLES2Context *ctx, GLenum target, GLenum pname, GLint param) {
-	call(QT_OGLES2_C_TexParameteri, target, pname, (ULONG) param, 0, 0);
+	callq(QT_OGLES2_C_TexParameteri, target, pname, (ULONG) param, 0, 0);
 }
 void ogles2_GLBindFramebuffer(struct OGLES2Context *ctx, GLenum target, GLuint framebuffer) {
-	call(QT_OGLES2_C_BindFramebuffer, target, framebuffer, 0, 0, 0);
+	callq(QT_OGLES2_C_BindFramebuffer, target, framebuffer, 0, 0, 0);
 }
 void ogles2_GLBindRenderbuffer(struct OGLES2Context *ctx, GLenum target, GLuint renderbuffer) {
-	call(QT_OGLES2_C_BindRenderbuffer, target, renderbuffer, 0, 0, 0);
+	callq(QT_OGLES2_C_BindRenderbuffer, target, renderbuffer, 0, 0, 0);
 }
 void ogles2_GLFramebufferTexture2D(struct OGLES2Context *ctx, GLenum target, GLenum attachment, GLenum textarget, GLuint texture,
 		GLint level) {
-	call(QT_OGLES2_C_FramebufferTexture2D, target, attachment, textarget, texture, (ULONG) level);
+	callq(QT_OGLES2_C_FramebufferTexture2D, target, attachment, textarget, texture, (ULONG) level);
 }
 void ogles2_GLFramebufferRenderbuffer(struct OGLES2Context *ctx, GLenum target, GLenum attachment, GLenum renderbuffertarget,
 		GLuint renderbuffer) {
-	call(QT_OGLES2_C_FramebufferRenderbuffer, target, attachment, renderbuffertarget, renderbuffer, 0);
+	callq(QT_OGLES2_C_FramebufferRenderbuffer, target, attachment, renderbuffertarget, renderbuffer, 0);
 }
 GLenum ogles2_GLCheckFramebufferStatus(struct OGLES2Context *ctx, GLenum target) {
 	return (GLenum) call(QT_OGLES2_C_CheckFramebufferStatus, target, 0, 0, 0, 0);
 }
 void ogles2_GLRenderbufferStorage(struct OGLES2Context *ctx, GLenum target, GLenum internalformat, GLsizei width, GLsizei height) {
-	call(QT_OGLES2_C_RenderbufferStorage, target, internalformat, (ULONG) width, (ULONG) height, 0);
+	callq(QT_OGLES2_C_RenderbufferStorage, target, internalformat, (ULONG) width, (ULONG) height, 0);
 }
 
 /* GL_UNSIGNED_BYTE pixels only so far (host/ogles2.cpp). */
@@ -631,7 +687,7 @@ void ogles2_GLTexParameterfv(struct OGLES2Context *ctx, GLenum target, GLenum pn
 	if (params) _glTexParameterf(target, pname, params[0]);
 }
 void ogles2_GLTexParameteriv(struct OGLES2Context *ctx, GLenum target, GLenum pname, const GLint *params) {
-	if (params) call(QT_OGLES2_C_TexParameteri, target, pname, (ULONG) params[0], 0, 0);
+	if (params) callq(QT_OGLES2_C_TexParameteri, target, pname, (ULONG) params[0], 0, 0);
 }
 void ogles2_GLCopyTexImage2D(struct OGLES2Context *ctx, GLenum target, GLint level, GLenum internalformat, GLint x, GLint y,
 		GLsizei width, GLsizei height, GLint border) {
@@ -643,27 +699,27 @@ void ogles2_GLCopyTexSubImage2D(struct OGLES2Context *ctx, GLenum target, GLint 
 }
 
 void ogles2_GLBlendColor(struct OGLES2Context *ctx, GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha) {
-	call(QT_OGLES2_C_BlendColor, floatWord(red), floatWord(green), floatWord(blue), floatWord(alpha), 0);
+	callq(QT_OGLES2_C_BlendColor, floatWord(red), floatWord(green), floatWord(blue), floatWord(alpha), 0);
 }
-void ogles2_GLBlendEquation(struct OGLES2Context *ctx, GLenum mode) { call(QT_OGLES2_C_BlendEquation, mode, 0, 0, 0, 0); }
+void ogles2_GLBlendEquation(struct OGLES2Context *ctx, GLenum mode) { callq(QT_OGLES2_C_BlendEquation, mode, 0, 0, 0, 0); }
 void ogles2_GLBlendEquationSeparate(struct OGLES2Context *ctx, GLenum modeRGB, GLenum modeAlpha) {
-	call(QT_OGLES2_C_BlendEquationSeparate, modeRGB, modeAlpha, 0, 0, 0);
+	callq(QT_OGLES2_C_BlendEquationSeparate, modeRGB, modeAlpha, 0, 0, 0);
 }
 void ogles2_GLBlendFuncSeparate(struct OGLES2Context *ctx, GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha,
 		GLenum dfactorAlpha) {
-	call(QT_OGLES2_C_BlendFuncSeparate, sfactorRGB, dfactorRGB, sfactorAlpha, dfactorAlpha, 0);
+	callq(QT_OGLES2_C_BlendFuncSeparate, sfactorRGB, dfactorRGB, sfactorAlpha, dfactorAlpha, 0);
 }
 void ogles2_GLStencilFuncSeparate(struct OGLES2Context *ctx, GLenum face, GLenum func, GLint ref, GLuint mask) {
-	call(QT_OGLES2_C_StencilFuncSeparate, face, func, (ULONG) ref, mask, 0);
+	callq(QT_OGLES2_C_StencilFuncSeparate, face, func, (ULONG) ref, mask, 0);
 }
 void ogles2_GLStencilMaskSeparate(struct OGLES2Context *ctx, GLenum face, GLuint mask) {
-	call(QT_OGLES2_C_StencilMaskSeparate, face, mask, 0, 0, 0);
+	callq(QT_OGLES2_C_StencilMaskSeparate, face, mask, 0, 0, 0);
 }
 void ogles2_GLStencilOpSeparate(struct OGLES2Context *ctx, GLenum face, GLenum sfail, GLenum dpfail, GLenum dppass) {
-	call(QT_OGLES2_C_StencilOpSeparate, face, sfail, dpfail, dppass, 0);
+	callq(QT_OGLES2_C_StencilOpSeparate, face, sfail, dpfail, dppass, 0);
 }
 void ogles2_GLSampleCoverage(struct OGLES2Context *ctx, GLfloat value, GLboolean invert) {
-	call(QT_OGLES2_C_SampleCoverage, floatWord(value), invert, 0, 0, 0);
+	callq(QT_OGLES2_C_SampleCoverage, floatWord(value), invert, 0, 0, 0);
 }
 GLboolean ogles2_GLIsFramebuffer(struct OGLES2Context *ctx, GLuint framebuffer) {
 	return (GLboolean) call(QT_OGLES2_C_IsFramebuffer, framebuffer, 0, 0, 0, 0);
@@ -672,7 +728,7 @@ GLboolean ogles2_GLIsRenderbuffer(struct OGLES2Context *ctx, GLuint renderbuffer
 	return (GLboolean) call(QT_OGLES2_C_IsRenderbuffer, renderbuffer, 0, 0, 0, 0);
 }
 GLboolean ogles2_GLIsBuffer(struct OGLES2Context *ctx, GLuint buffer) { return (GLboolean) call(QT_OGLES2_C_IsBuffer, buffer, 0, 0, 0, 0); }
-void ogles2_GLProvokingVertex(struct OGLES2Context *ctx, GLenum mode) { call(QT_OGLES2_C_ProvokingVertex, mode, 0, 0, 0, 0); }
+void ogles2_GLProvokingVertex(struct OGLES2Context *ctx, GLenum mode) { callq(QT_OGLES2_C_ProvokingVertex, mode, 0, 0, 0, 0); }
 
 /* Hints, or nothing to do on a host that always has its compiler. */
 void ogles2_GLReleaseShaderCompiler(struct OGLES2Context *ctx) {}
@@ -705,7 +761,7 @@ static void vertexAttrib(struct OGLES2Context *ctx, GLuint index, GLfloat x, GLf
 		ctx->currentAttrib[index][2] = z;
 		ctx->currentAttrib[index][3] = w;
 	}
-	call(QT_OGLES2_C_VertexAttrib4f, index, floatWord(x), floatWord(y), floatWord(z), floatWord(w));
+	callq(QT_OGLES2_C_VertexAttrib4f, index, floatWord(x), floatWord(y), floatWord(z), floatWord(w));
 }
 
 void ogles2_GLVertexAttrib1f(struct OGLES2Context *ctx, GLuint index, GLfloat x) { vertexAttrib(ctx, index, x, 0, 0, 1); }
@@ -773,7 +829,16 @@ void ogles2_GLGetVertexAttribPointerv(struct OGLES2Context *ctx, GLuint index, G
 }
 
 void ogles2_uniformV(ULONG subop, GLint location, GLsizei count, const void *value, GLboolean transpose) {
-	ULONG *w = qt_reserve(QT_OGLES2_UNIFORM_V_WORDS);
+	ULONG *w;
+	/* one vector: its values go in the command (queued, as glUniform4f);
+	   arrays and matrices are read by the host from Amiga memory, now */
+	if (QT_QUEUE && count == 1 && value && subop <= QT_OGLES2_U_4I) {
+		const ULONG *v = (const ULONG *) value;
+		ULONG n = (subop & 3) + 1;
+		ogles2_uniform(subop, location, v[0], n > 1 ? v[1] : 0, n > 2 ? v[2] : 0, n > 3 ? v[3] : 0);
+		return;
+	}
+	w = qt_reserve(QT_OGLES2_UNIFORM_V_WORDS);
 	w[0] = ((ULONG) QT_OGLES2_UNIFORM_V << 16) | QT_OGLES2_UNIFORM_V_WORDS;
 	w[1] = subop;
 	w[2] = (ULONG) location;
