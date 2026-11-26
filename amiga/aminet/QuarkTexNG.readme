@@ -2,13 +2,13 @@ Short:        WinUAE HW 3D: Warp3D/MiniGL/GLES2/GLES3
 Author:       Serkan DURSUN, based on QuarkTex by Robert Konrad
 Uploader:     Serkan DURSUN <blasterreal@gmail.com>
 Type:         driver/video
-Version:      1.2beta2
+Version:      1.2
 Architecture: m68k-amigaos >= 3.0
 Distribution: Aminet
 Requires:     WinUAE with native code, Picasso96 RTG, 68020+ with FPU
 
-QuarkTex NG 1.2 beta 2
-======================
+QuarkTex NG 1.2
+===============
 
 QuarkTex NG gives AmigaOS in WinUAE hardware accelerated 3D: Warp3D,
 StormMESA (agl.library), MiniGL, OpenGL ES 2.0 (ogles2.library) and
@@ -34,31 +34,29 @@ QuarkTex NG's libraries are built against their SDKs' headers and tested
 with their examples and demos, so programs written for their libraries
 also run in WinUAE. Many thanks to both of them.
 
-What is new in 1.2 beta 2
--------------------------
+What is new in 1.2
+------------------
 
-Three more programs reported by Lucas "Ponki":
+Everything since 1.1. Many of the fixes come from the reports of Lucas
+"Ponki": thanks! Install the libraries and DLLs of this release together.
 
-- ogles2/ogles3: Wipeout XL's track has its textures. glGenTextures (and
-  the other glGen*/glDelete* calls) made at most 64 names a call and none
-  when asked for more; Wipeout XL makes a track's 150 textures in one
-  call, so the track was drawn with one texture and only the ship looked
-  right.
+- Warp3D: Descent: FreeSpace runs (the 68k "1.2 beta2" executable, in
+  fullscreen). W3D_SetTexEnv with no texture wrote 20 bytes to a random
+  address (resets, Gurus); textures start with W3D_NEAREST (the small font
+  was blurred); W3D_LockHardware points drawmem at the draw region, where
+  FreeSpace draws its menus, briefing and HUD, kept in step with the 3D.
+  Not ours: WinUAE 6.1 beta 22/23 crashes at FreeSpace's start with
+  bsdsocket_emu=true (reported to Toni Wilen): use Roadshow.
+- Warp3D: BlitzQuake draws again. W3D_ClearZBuffer clears the z-buffer
+  also while W3D_ZBUFFERUPDATE is off, as Warp3D does.
+- ogles2/ogles3: Wipeout XL's track has its textures. glGen*/glDelete*
+  made at most 64 names a call; Wipeout XL makes 150 in one call.
 - minigl.library: GLQuake (the MiniGL library port) is drawn right:
   glRotatefEXT/glRotatefEXTs take MiniGL's GLROT_* axes (the view was
   wrong); MiniGL's 16-bit texture formats MGL_UNSIGNED_SHORT_4_4_4_4 and
   _5_6_5 (the lightmaps were missing); a texture with a mipmap filter and
-  no mipmaps is drawn (white squares for the small digits);
-  glBegin(MGL_FLATFAN) and MGL_FLATSTRIP.
-- QuarkTexNGLog.txt names the constant of a MiniGL call that was skipped.
-
-What was new in 1.2 beta 1
---------------------------
-
-- Warp3D: BlitzQuake draws again. W3D_ClearZBuffer clears the z-buffer
-  also while W3D_ZBUFFERUPDATE is off, as Warp3D does; BlitzQuake clears
-  it in that state, so nothing was cleared and the picture stayed as
-  stripes of one colour. Thanks to Lucas "Ponki" for the report.
+  no mipmaps is drawn; glBegin(MGL_FLATFAN) and MGL_FLATSTRIP.
+  QuarkTexNGLog.txt names the constant of a MiniGL call that was skipped.
 - ogles2.library 1.4: the version of the PiStorm ogles2.library 1.4 by
   R-Typer and Ladislawv, built with its 1.4 beta 2 SDK (the interface is
   1.3's). Programs that bring a 1.4 library in their drawer, as Doom 3
@@ -68,8 +66,20 @@ What was new in 1.2 beta 1
 - ogles2/ogles3: multisampling as the PiStorm 1.4 library has it, by the
   context tag OGLES2_CCT_PISTORM_MSAA or "SetEnv OGLES2/MSAA 4" (2 up to
   the graphics card's maximum).
+- minigl/agl: glHint(GL_QUARKTEX_UPSCALE_HINT) scales a smaller viewport
+  up to the whole picture on the PC's GPU (bilinear, SGSR 1, FSR 1); see
+  docs/upscale.md. Tested with minigl.library; agl's path is untested.
+- ogles2.library: entries that take only values wait in the command
+  buffer instead of calling the host one by one (GZDoom's heaviest frame
+  ~1 ms faster).
+- ogles2/ogles3: buffers written by a shader are read back right in
+  contexts that share objects with the writer.
+- Warp3D/agl: the byte order helpers no longer share a counter between
+  programs.
 - No false FPU warning for programs that set double precision themselves
   (Doom 3) with WinUAE's FPU set to "Host (80-bit)".
+- Advice: give WinUAE Z3 fast RAM, not "megachip" (GZDoom: 74 -> 60 ms a
+  frame).
 
 What was new in 1.1
 -------------------

@@ -1,5 +1,5 @@
-QuarkTex NG 1.2 beta 2
-======================
+QuarkTex NG 1.2
+===============
 
 QuarkTex NG brings hardware 3D to AmigaOS in WinUAE: Warp3D, StormMESA
 (agl), MiniGL, OpenGL ES 2.0 (ogles2) and OpenGL ES 3.0/3.1 (ogles3)
@@ -9,15 +9,15 @@ ogles2.library and ogles3.library implement the interfaces of the PiStorm
 libraries and SDKs by R-Typer and Ladislawv (github.com/ladislawv/ogles2,
 github.com/ladislawv/ogles2pi3, github.com/ladislawv/ogles3).
 
-New in 1.2 beta 2 (README.md has the details): Wipeout XL's track has its
-textures in ogles3 (glGenTextures with more than 64 names); GLQuake for
-minigl.library is drawn right (glRotatefEXT's axes, MiniGL's 16-bit
-texture formats, mipmap filters without mipmaps, MGL_FLATFAN).
-
-New in 1.2 beta 1: BlitzQuake draws again
-(Warp3D's z-buffer clear), ogles2.library 1.4, anisotropic filtering and
+New in 1.2 (README.md has the details): Descent: FreeSpace runs on
+Warp3D (its 2D in drawmem, no stray writes, nearest filter), BlitzQuake
+draws again, Wipeout XL's track has its textures in ogles3, GLQuake for
+minigl.library is drawn right; ogles2.library 1.4, anisotropic filtering,
 S3TC textures and multisampling (SetEnv OGLES2/MSAA 4) in ogles2 and
-ogles3, no false FPU warning.
+ogles3; upscaling of a smaller viewport for minigl/agl
+(GL_QUARKTEX_UPSCALE_HINT); fewer host calls in ogles2; shader-written
+buffers right in shared contexts; byte order helpers per program; no
+false FPU warning. Thanks to Lucas "Ponki" for many of the reports.
 
 It is an independent continuation of QuarkTex, the 3D graphics
 virtualization solution Robert Konrad first released in 2003.

@@ -14,17 +14,42 @@ OpenGL function, a modern OpenGL renderer for Warp3D, a new
 minigl.library, ogles2.library and ogles3.library, and frames written into
 Amiga display memory so they show in fullscreen too.
 
-Current release: **1.2 beta 2** (a beta; the last normal release is 1.1).
+Current release: **1.2**.
 
-## What's new in 1.2 beta 2
+## What's new in 1.2
 
-Three more programs reported by Lucas "Ponki", who tested them on two PCs:
+Everything added and fixed since 1.1. Install the libraries and the DLLs
+of this release together. Many of the fixes come from the reports of
+Lucas "Ponki", who tested on two PCs: thanks!
 
+**Programs that run or draw right now**
+
+- **Warp3D: Descent: FreeSpace runs** (Hyperion's 68k version with the
+  "1.2 beta2" executable, in fullscreen):
+  - `W3D_SetTexEnv` with no texture (FreeSpace calls it so) sets the
+    environment of every texture. It wrote 20 bytes to a random address,
+    and the Amiga reset or showed a Guru soon after.
+  - Textures start with Warp3D's default filter, `W3D_NEAREST`; they were
+    bilinear, so FreeSpace's small font, which sets no filter, was blurred.
+  - `W3D_LockHardware` points `W3D_Context.drawmem` at the draw region's
+    memory, as a card's driver does. FreeSpace draws its 2D (menus, the
+    briefing, the HUD's bitmaps) there itself, and nothing of it was shown.
+    The picture the host draws and what the program writes into the bitmap
+    are kept in step at every lock and unlock, so 2D and 3D come out in the
+    order they were made.
+  - Not QuarkTex NG's: with WinUAE's bsdsocket emulation on
+    (`bsdsocket_emu=true`) WinUAE 6.1 beta 22/23 crashes when FreeSpace
+    starts (its `gethostname` overflows; reported to Toni Wilen). Switch
+    the emulation off and use Roadshow, or no network stack.
+- **Warp3D: BlitzQuake draws again.** `W3D_ClearZBuffer` now clears the
+  z-buffer also while `W3D_ZBUFFERUPDATE` is off, as Warp3D does. BlitzQuake
+  (GLQuake on MiniGL/Warp3D) clears it in that state, so nothing was
+  cleared and the picture stayed as stripes of one colour.
 - **ogles2/ogles3: Wipeout XL's track has its textures.** `glGenTextures`
   (and the other `glGen*`/`glDelete*` calls) made at most 64 names a call
   and none when asked for more. Wipeout XL (xl-ogles3) makes a track's 150
   textures in one call, so the whole track was drawn with one texture and
-  only the ship looked right. Only the host DLLs changed for this.
+  only the ship looked right.
 - **minigl.library: GLQuake (the MiniGL library port) is drawn right.**
   - `glRotatefEXT`/`glRotatefEXTs` take MiniGL's `GLROT_*` axes. The view,
     which GLQuake builds from them, was wrong: the weapon at the edge of
@@ -36,15 +61,9 @@ Three more programs reported by Lucas "Ponki", who tested them on two PCs:
   - `glBegin(MGL_FLATFAN)` and `MGL_FLATSTRIP`, fans and strips in window
     coordinates.
   - QuarkTexNGLog.txt names the constant of a call that was skipped.
-- Install the libraries and DLLs of this release together.
 
-## What was new in 1.2 beta 1
+**New**
 
-- **Warp3D: BlitzQuake draws again.** `W3D_ClearZBuffer` now clears the
-  z-buffer also while `W3D_ZBUFFERUPDATE` is off, as Warp3D does. BlitzQuake
-  (GLQuake on MiniGL/Warp3D) clears it in that state, so nothing was
-  cleared and the picture stayed as stripes of one colour. Thanks to Lucas
-  "Ponki" for the report. Only the host DLLs changed for this.
 - **ogles2.library 1.4**: the version of the PiStorm ogles2.library 1.4 by
   **R-Typer and Ladislawv**
   ([github.com/ladislawv/ogles2pi3](https://github.com/ladislawv/ogles2pi3)),
@@ -60,11 +79,40 @@ Three more programs reported by Lucas "Ponki", who tested them on two PCs:
   variable `OGLES2/MSAA` (2 up to the graphics card's maximum; `SetEnv
   OGLES2/MSAA 4`). The window's picture and the program's own framebuffers
   with a depth buffer are antialiased.
+- **minigl/agl: upscaling on the PC's GPU.**
+  `glHint(GL_QUARKTEX_UPSCALE_HINT, method)` scales a smaller viewport up
+  to the whole picture (bilinear, SGSR 1, FSR 1 with EASU and RCAS, with a
+  sharpness hint); see `docs/upscale.md` and `gl/quarktex_upscale.h`. Tested
+  with minigl.library; agl.library takes the same hint but is not tested
+  yet.
+- **ogles2.library: fewer host calls.** Entries that take only values and
+  return nothing (texture binds, uniforms, `glUseProgram`, generic vertex
+  attributes, blend and stencil state, framebuffer binds, and draws from
+  buffers) now wait in the command buffer, as the Warp3D and agl paths
+  always did, instead of calling the host one by one. GZDoom's busy frames
+  make about 10000 such calls; its heaviest frame got ~1 ms faster.
+  ogles3.library is unchanged.
+
+**Fixed**
+
+- **ogles2/ogles3**: buffers written by a shader (compute or transform
+  feedback) are read back right in contexts that share objects with the
+  writer.
+- **Warp3D/agl**: the byte order helpers no longer share a counter between
+  programs, so two programs swapping arrays at once cannot spoil each
+  other's (agl.library also got 30 KB smaller).
 - **No false FPU warning**: the check of the FPU precision measured the
   calling program's own rounding precision and warned of "64 bits" for
   programs that set double precision themselves (Doom 3), with WinUAE set
   to "Host (80-bit)".
-- Install the libraries and DLLs of this release together.
+
+**Advice**
+
+- **Use Z3 fast RAM, not "megachip".** In a configuration with 1 GB of
+  megachip memory and no fast RAM, programs and libraries load into chip
+  RAM; with 512 MB of Z3 fast RAM instead, GZDoom's heaviest frame went
+  from 74 to 60 ms. The recommended settings below already ask for Z3
+  fast RAM.
 
 ## What was new in 1.1
 
