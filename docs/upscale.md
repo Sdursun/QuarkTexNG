@@ -37,9 +37,9 @@ compatibility contexts.
 
 ## Where it works
 
-- Offscreen contexts with a compatibility profile: minigl.library's
-  (tested) and agl.library's (its glHint passes the hint on unchanged; not
-  tested). Warp3D (core profile) and ogles2/ogles3 ignore it.
+- Offscreen contexts with a compatibility profile: minigl.library's and
+  agl.library's (its glHint passes the hint on unchanged), both tested.
+  Warp3D (core profile) and ogles2/ogles3 ignore it.
 - QuarkTex NG 1.2 and later. Older DLLs pass the hint to OpenGL, which
   answers GL_INVALID_ENUM; older minigl.library builds drop it ("skipped a
   call with an unknown constant" in the log). The picture then stays small
@@ -71,3 +71,6 @@ puts the program back.
 `tests/m02_minigl_upscale`: a 160 x 120 picture in the corner of a
 320 x 240 window, scaled with each method, a HUD square drawn after it;
 read back with glReadPixels and from the display. 32 checks.
+`tests/a07_agl_upscale`: the same picture and checks through agl.library
+(28 checks, and the frames shown are SGSR's); passes in WinUAE with
+QuarkTex NG 1.2.

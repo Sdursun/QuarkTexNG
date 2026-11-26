@@ -68,7 +68,7 @@ Everything since 1.1. Many of the fixes come from the reports of Lucas
   the graphics card's maximum).
 - minigl/agl: glHint(GL_QUARKTEX_UPSCALE_HINT) scales a smaller viewport
   up to the whole picture on the PC's GPU (bilinear, SGSR 1, FSR 1); see
-  docs/upscale.md. Tested with minigl.library; agl's path is untested.
+  docs/upscale.md. Tested with both libraries.
 - ogles2.library: entries that take only values wait in the command
   buffer instead of calling the host one by one (GZDoom's heaviest frame
   ~1 ms faster).

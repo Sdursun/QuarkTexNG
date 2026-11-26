@@ -83,8 +83,7 @@ Lucas "Ponki", who tested on two PCs: thanks!
   `glHint(GL_QUARKTEX_UPSCALE_HINT, method)` scales a smaller viewport up
   to the whole picture (bilinear, SGSR 1, FSR 1 with EASU and RCAS, with a
   sharpness hint); see `docs/upscale.md` and `gl/quarktex_upscale.h`. Tested
-  with minigl.library; agl.library takes the same hint but is not tested
-  yet.
+  with both libraries.
 - **ogles2.library: fewer host calls.** Entries that take only values and
   return nothing (texture binds, uniforms, `glUseProgram`, generic vertex
   attributes, blend and stencil state, framebuffer binds, and draws from
