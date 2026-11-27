@@ -37,8 +37,9 @@ also run in WinUAE. Many thanks to both of them.
 What is new in 1.2
 ------------------
 
-Everything since 1.1. Many of the fixes come from the reports of Lucas
-"Ponki": thanks! Install the libraries and DLLs of this release together.
+Everything since 1.1. Many of the fixes come from the reports of Lukasz
+Paczko ("Ponki"): thanks! Install the libraries and DLLs of this release
+together.
 
 - Warp3D: Descent: FreeSpace runs (the 68k "1.2 beta2" executable, in
   fullscreen). W3D_SetTexEnv with no texture wrote 20 bytes to a random

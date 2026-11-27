@@ -20,7 +20,7 @@ Current release: **1.2**.
 
 Everything added and fixed since 1.1. Install the libraries and the DLLs
 of this release together. Many of the fixes come from the reports of
-Lucas "Ponki", who tested on two PCs: thanks!
+Lukasz Paczko ("Ponki"), who tested on two PCs: thanks!
 
 **Programs that run or draw right now**
 

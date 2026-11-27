@@ -17,7 +17,8 @@ S3TC textures and multisampling (SetEnv OGLES2/MSAA 4) in ogles2 and
 ogles3; upscaling of a smaller viewport for minigl/agl
 (GL_QUARKTEX_UPSCALE_HINT); fewer host calls in ogles2; shader-written
 buffers right in shared contexts; byte order helpers per program; no
-false FPU warning. Thanks to Lucas "Ponki" for many of the reports.
+false FPU warning. Thanks to Lukasz Paczko ("Ponki") for many of the
+reports.
 
 It is an independent continuation of QuarkTex, the 3D graphics
 virtualization solution Robert Konrad first released in 2003.
