@@ -135,8 +135,7 @@ namespace upscale {
 			"	color = vec4(c.xyz, 1.0);\n"
 			"}\n";
 
-		// FSR 1's EASU in atyuwen's mobile form, 32-bit, with AMD's deringing
-		// (VulkanV3D server/scale/fsr_mobile.glsl).
+		// FSR 1's EASU in atyuwen's mobile form, 32-bit, with AMD's deringing.
 		// Copyright (c) 2021 atyuwen (gist.github.com/atyuwen/
 		// 78d6e810e6d0f7fd4aa6207d416f2eeb), MIT License; based on AMD's
 		// ffx_fsr1.h, Copyright (c) 2021 Advanced Micro Devices, Inc., MIT

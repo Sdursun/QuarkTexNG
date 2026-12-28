@@ -31,9 +31,7 @@ picture, in place. The program's OpenGL state is left as it was.
 hundredths of stops (0 the sharpest; default 20; 200 soft), kept per
 context.
 
-The shaders are the ones VulkanV3D's pisgsr/pifsr libraries and its
-server use on the Pi 4, written here in GLSL 4.00 for the host's
-compatibility contexts.
+The shaders are written in GLSL 4.00 for the host's compatibility contexts.
 
 ## Where it works
 
@@ -45,9 +43,7 @@ compatibility contexts.
   call with an unknown constant" in the log). The picture then stays small
   in its corner: a program should give the hint only where GL_RENDERER
   names QuarkTex NG.
-- On PiStorm's minigl.library the hint is unknown as well. The pisgsr and
-  pifsr libraries of VulkanV3D do the same job there for programs that
-  draw their pictures themselves.
+- On PiStorm's minigl.library the hint is unknown as well.
 
 ## How
 
