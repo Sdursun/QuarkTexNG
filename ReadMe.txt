@@ -19,8 +19,8 @@ ogles3; upscaling of a smaller viewport for minigl/agl
 buffers right in shared contexts; byte order helpers per program; no
 false FPU warning; ogles3.library 1.3, the interface of the PiStorm
 ogles3 1.1 (OpenGL ES 3.2's features as extensions: geometry shaders,
-ASTC and buffer textures, cube map arrays and more). Thanks to Lukasz Paczko ("Ponki") for many of the
-reports.
+ASTC and buffer textures, cube map arrays and more). Thanks to Lukasz
+Paczko ("Ponki") for many of the reports.
 
 It is an independent continuation of QuarkTex, the 3D graphics
 virtualization solution Robert Konrad first released in 2003.
