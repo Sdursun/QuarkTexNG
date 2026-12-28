@@ -120,7 +120,7 @@ static void queries(void) {
 	const GLubyte *s = glGetString(GL_VERSION);
 	/* 30 gives the highest 3.x, as the PiStorm library 1.0 does: 3.1 on the
 	 * test machine's host (OpenGL 4.3). */
-	check("GL_VERSION is OpenGL ES 3.1 ogles3.library 1.0", s && !strcmp((const char *) s, "OpenGL ES 3.1 ogles3.library 1.0"));
+	check("GL_VERSION is OpenGL ES 3.1 ogles3.library 1.x", s && !strncmp((const char *) s, "OpenGL ES 3.1 ogles3.library 1.", 31));
 	s = glGetString(GL_SHADING_LANGUAGE_VERSION);
 	check("GL_SHADING_LANGUAGE_VERSION is GLSL ES 3.10", s && !strcmp((const char *) s, "OpenGL ES GLSL ES 3.10"));
 	glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &value);
@@ -208,7 +208,7 @@ int main(void) {
 		if ((other = aglCreateContextTags2(&err31, OGLES3_CCT_WINDOW, (ULONG) win, OGLES3_CCT_PISTORM_ES_VERSION, 20, TAG_DONE))) {
 			aglMakeCurrent(other);
 			s = glGetString(GL_VERSION);
-			check("version 20 gives OpenGL ES 2.0 ogles3.library 1.0", s && !strcmp((const char *) s, "OpenGL ES 2.0 ogles3.library 1.0"));
+			check("version 20 gives OpenGL ES 2.0 ogles3.library 1.x", s && !strncmp((const char *) s, "OpenGL ES 2.0 ogles3.library 1.", 31));
 			check("... which does not share with a 3.x context",
 				!aglCreateContextTags2(&err31, OGLES3_CCT_WINDOW, (ULONG) win, OGLES3_CCT_PISTORM_ES_VERSION, 20,
 					OGLES3_CCT_SHARE_WITH, (ULONG) ctx, TAG_DONE) && err31 == OGLES3_CCE_BAD_TAGS);

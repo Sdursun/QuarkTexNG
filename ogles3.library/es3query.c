@@ -123,16 +123,19 @@ void ogles2_GLGetIntegeri_v(struct OGLES2Context *ctx, GLenum target, GLuint ind
 	if (data && !ogles2_bindingValue(ctx, target, index, data)) ogles2_getParam(QT_OGLES2_P_Integeri_v, target, index, 0, data);
 }
 void ogles2_GLGetInteger64i_v(struct OGLES2Context *ctx, GLenum target, GLuint index, GLint64 *data) {
-	GLint value = 0;
+	GLint value[4] = {0, 0, 0, 0};
+	int i;
 	if (!data) return;
-	ogles2_GLGetIntegeri_v(ctx, target, index, &value);
-	*data = value;
+	ogles2_GLGetIntegeri_v(ctx, target, index, value);
+	for (i = 0; i < (target == GL_COLOR_WRITEMASK ? 4 : 1); ++i) data[i] = value[i];
 }
 void ogles2_GLGetBooleani_v(struct OGLES2Context *ctx, GLenum target, GLuint index, GLboolean *data) {
-	GLint value = 0;
+	GLint value[4] = {0, 0, 0, 0};
+	int i;
 	if (!data) return;
-	ogles2_GLGetIntegeri_v(ctx, target, index, &value);
-	*data = value != 0;
+	ogles2_GLGetIntegeri_v(ctx, target, index, value);
+	/* GL_EXT_draw_buffers_indexed: a colour mask is four values. */
+	for (i = 0; i < (target == GL_COLOR_WRITEMASK ? 4 : 1); ++i) data[i] = value[i] != 0;
 }
 void ogles2_GLGetBufferParameteri64v(struct OGLES2Context *ctx, GLenum target, GLenum pname, GLint64 *params) {
 	GLint value = 0;

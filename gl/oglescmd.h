@@ -408,4 +408,51 @@ enum { QT_OGLES2_R_Interfaceiv, QT_OGLES2_R_Index, QT_OGLES2_R_Location, QT_OGLE
 #define QT_OGLES2_COMPRESSED_TEX_WORDS 13
 enum { QT_OGLES2_CT_Image2D, QT_OGLES2_CT_Sub2D, QT_OGLES2_CT_Image3D, QT_OGLES2_CT_Sub3D };
 
+/*
+ * OpenGL ES 3.2's features as extensions of ES 3.x contexts (ogles3.library
+ * 1.3, docs/phase10-ogles3.md, "The ogles3 1.1 interface"). The protocol
+ * stays 12: a host library without these answers 0 to QT_OGLES2_C_Features
+ * and the library then does not list the extensions that need them.
+ *
+ * C_Features: returns QT_OGLES2_F_* bits. C_Enablei: cap, index, on (1/0).
+ * C_IsEnabledi: cap, index. C_ColorMaski: index, r, g, b, a. C_Blend-
+ * Equationi: buffer, RGB mode, alpha mode. C_BlendFunci: buffer, source RGB,
+ * destination RGB, source alpha, destination alpha. C_FramebufferTexture:
+ * target, attachment, texture, level (all layers). C_TexStorage3D-
+ * Multisample: target, samples, internalformat, width, height, depth,
+ * fixedsamplelocations. C_MinSampleShading: a float word. C_TexBuffer:
+ * target, internalformat, (fake) buffer name, offset, size (0: all of it).
+ * C_Parameterv: QT_OGLES2_PV_* with _Sampler added for a sampler's, target
+ * or sampler, pname, four values (raw words: GL_TEXTURE_BORDER_COLOR's, or
+ * one).
+ */
+enum {
+	QT_OGLES2_C_Features = QT_OGLES2_C_Msaa + 1, QT_OGLES2_C_Enablei, QT_OGLES2_C_IsEnabledi, QT_OGLES2_C_ColorMaski,
+	QT_OGLES2_C_BlendEquationi, QT_OGLES2_C_BlendFunci, QT_OGLES2_C_FramebufferTexture, QT_OGLES2_C_TexStorage3DMultisample,
+	QT_OGLES2_C_MinSampleShading, QT_OGLES2_C_BlendBarrier, QT_OGLES2_C_TexBuffer, QT_OGLES2_C_Parameterv
+};
+enum {
+	QT_OGLES2_F_Known = 1,          /* the host library knows this section at all */
+	QT_OGLES2_F_Desktop43 = 2,      /* everything here OpenGL 4.3 has */
+	QT_OGLES2_F_AdvancedBlend = 4,  /* GL_KHR_blend_equation_advanced */
+	QT_OGLES2_F_CoherentBlend = 8,  /* ... _coherent */
+	QT_OGLES2_F_Fetch = 16,         /* GL_EXT_shader_framebuffer_fetch */
+	QT_OGLES2_F_SrgbDecode = 32,    /* GL_EXT_texture_sRGB_decode */
+	QT_OGLES2_F_Stencil8 = 64,      /* GL_ARB_texture_stencil8 */
+	QT_OGLES2_F_Astc = 128          /* the host's own GL_KHR_texture_compression_astc_ldr (else host/astc.cpp decodes) */
+};
+enum { QT_OGLES2_PV_fv, QT_OGLES2_PV_iv, QT_OGLES2_PV_Iiv, QT_OGLES2_PV_Iuiv, QT_OGLES2_PV_Sampler };
+/* QT_OGLES2_GET_PARAM: glGet{Tex,Sampler}ParameterI{i,ui}v (target or
+ * sampler, pname; GL_TEXTURE_BORDER_COLOR gives four values, from the older
+ * parameter queries too), and the number of values glGetUniform* gives for
+ * (program, location). */
+enum {
+	QT_OGLES2_P_TexParameterIiv = QT_OGLES2_P_FramebufferParameteriv + 1, QT_OGLES2_P_TexParameterIuiv,
+	QT_OGLES2_P_SamplerParameterIiv, QT_OGLES2_P_SamplerParameterIuiv, QT_OGLES2_P_UniformValues
+};
+
+/* glCopyImageSubData: its fifteen arguments. */
+#define QT_OGLES2_COPY_IMAGE 0xA02F
+#define QT_OGLES2_COPY_IMAGE_WORDS 16
+
 #endif

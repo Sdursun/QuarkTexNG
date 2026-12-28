@@ -261,6 +261,7 @@ static int bufferSlot3(GLenum target) {
 	case 0x92C0: return 9; /* GL_ATOMIC_COUNTER_BUFFER */
 	case 0x90EE: return 10; /* GL_DISPATCH_INDIRECT_BUFFER */
 	case 0x8F3F: return 11; /* GL_DRAW_INDIRECT_BUFFER */
+	case 0x8C2A: return 12; /* GL_TEXTURE_BUFFER */
 	}
 	return -1;
 }
@@ -329,12 +330,16 @@ void ogles2_GLSamplerParameteri(struct OGLES2Context *ctx, GLuint sampler, GLenu
 void ogles2_GLSamplerParameterf(struct OGLES2Context *ctx, GLuint sampler, GLenum pname, GLfloat param) {
 	ogles2_call(QT_OGLES2_C_SamplerParameterf, sampler, pname, ogles2_floatWord(param), 0, 0);
 }
-/* OpenGL ES 3.0's sampler parameters all have one value. */
+/* OpenGL ES 3.0's sampler parameters all have one value;
+ * GL_EXT_texture_border_clamp's border colour has four (es32.c). */
+void ogles2_parameterv(struct OGLES2Context *ctx, ULONG kind, ULONG object, GLenum pname, const void *params);
 void ogles2_GLSamplerParameteriv(struct OGLES2Context *ctx, GLuint sampler, GLenum pname, const GLint *param) {
-	if (param) ogles2_GLSamplerParameteri(ctx, sampler, pname, param[0]);
+	if (pname == 0x1004) ogles2_parameterv(ctx, QT_OGLES2_PV_Sampler + QT_OGLES2_PV_iv, sampler, pname, param);
+	else if (param) ogles2_GLSamplerParameteri(ctx, sampler, pname, param[0]);
 }
 void ogles2_GLSamplerParameterfv(struct OGLES2Context *ctx, GLuint sampler, GLenum pname, const GLfloat *param) {
-	if (param) ogles2_GLSamplerParameterf(ctx, sampler, pname, param[0]);
+	if (pname == 0x1004) ogles2_parameterv(ctx, QT_OGLES2_PV_Sampler + QT_OGLES2_PV_fv, sampler, pname, param);
+	else if (param) ogles2_GLSamplerParameterf(ctx, sampler, pname, param[0]);
 }
 
 /* --- Textures ------------------------------------------------------------ */
@@ -493,55 +498,31 @@ void ogles2_GLClearBufferfi(struct OGLES2Context *ctx, GLenum buffer, GLint draw
 /* --- Queries of state ----------------------------------------------------- */
 
 /* glGetStringi(GL_EXTENSIONS, i) and GL_NUM_EXTENSIONS: the words of the
- * list glGetString(GL_EXTENSIONS) gives the calling context (ES 2.0 and
- * ES 3.x contexts have different lists), each list split once into words
- * and kept (library data, shared by every program; the lists never change). */
-#define QT_MAX_EXTENSIONS 32
-typedef struct {
-	const char *list;     /* glGetString's list these are the words of; 0 while free */
-	int count;
-	const char *words[QT_MAX_EXTENSIONS];
-	char text[512];
-} QtExtensionWords;
-static QtExtensionWords extensionLists[2];
-
-static QtExtensionWords *extensionWords(struct OGLES2Context *ctx) {
-	const char *all = (const char *) ogles2_GLGetString(ctx, GL_EXTENSIONS);
-	QtExtensionWords *e = NULL;
-	ULONG i, n = 0;
-	char *p;
-	for (i = 0; i < sizeof(extensionLists) / sizeof(extensionLists[0]); ++i)
-		if (extensionLists[i].list == all) return &extensionLists[i];
-	Forbid();
-	for (i = 0; i < sizeof(extensionLists) / sizeof(extensionLists[0]) && !e; ++i)
-		if (extensionLists[i].list == all || !extensionLists[i].list) e = &extensionLists[i];
-	if (!e) e = &extensionLists[0]; /* not reached: two lists, two slots */
-	if (e->list != all) {
-		e->count = 0;
-		for (i = 0; all[i] && n + 1 < sizeof(e->text); ++i) e->text[n++] = all[i];
-		e->text[n] = 0;
-		p = e->text;
-		while (*p && e->count < QT_MAX_EXTENSIONS) {
-			while (*p == ' ') *p++ = 0;
-			if (!*p) break;
-			e->words[e->count++] = p;
-			while (*p && *p != ' ') ++p;
-		}
-		e->list = all;
-	}
-	Permit();
-	return e;
-}
-
+ * list glGetString(GL_EXTENSIONS) gives the context, copied once with a NUL
+ * after each and kept with the context. */
 int ogles2_extensionCount(struct OGLES2Context *ctx) {
-	return extensionWords(ctx)->count;
+	const char *all;
+	char *p;
+	ULONG n = 0, i;
+	if (!ctx) return 0;
+	if (ctx->extensionWords) return ctx->extensionCount;
+	all = (const char *) ogles2_GLGetString(ctx, GL_EXTENSIONS);
+	while (all[n]) ++n;
+	if (!(p = AllocVec(n + 1, MEMF_ANY))) return 0;
+	ctx->extensionCount = n ? 1 : 0;
+	for (i = 0; i <= n; ++i) {
+		p[i] = all[i] == ' ' ? 0 : all[i];
+		if (all[i] == ' ') ++ctx->extensionCount;
+	}
+	ctx->extensionWords = p;
+	return ctx->extensionCount;
 }
 
 const GLubyte *ogles2_GLGetStringi(struct OGLES2Context *ctx, GLenum name, GLuint index) {
-	QtExtensionWords *e;
-	if (name != GL_EXTENSIONS) return NULL;
-	e = extensionWords(ctx);
-	return index < (GLuint) e->count ? (const GLubyte *) e->words[index] : NULL;
+	const char *p;
+	if (name != GL_EXTENSIONS || index >= (GLuint) ogles2_extensionCount(ctx)) return NULL;
+	for (p = ctx->extensionWords; index; --index) while (*p++);
+	return (const GLubyte *) p;
 }
 
 void ogles2_GLGetInteger64v(struct OGLES2Context *ctx, GLenum pname, GLint64 *data) {

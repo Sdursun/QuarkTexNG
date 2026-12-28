@@ -63,6 +63,8 @@ static void destroy(struct OGLES2Context *c) {
 	if (c->window && c->ownWindow) CloseWindow(c->window);
 	if (c->screen && c->ownScreen) CloseScreen(c->screen);
 	for (i = 0; i < QT_OGLES2_MAP_SLOTS; ++i) if (c->mapped[i]) FreeVec(c->mapped[i]);
+	if (c->extensions) FreeVec(c->extensions);
+	if (c->extensionWords) FreeVec(c->extensionWords);
 	while (c->vaos) {
 		QtOgles2Vao *next = c->vaos->next;
 		FreeVec(c->vaos);
@@ -224,6 +226,18 @@ struct OGLES2Context *ogles2_aglCreateContext2(ULONG *errcode, struct TagItem *t
 	default: error = OGLES2_CCE_BAD_TAGS;
 	}
 	if (share && (share->esVersion >= 30) != (c->esVersion >= 30)) error = OGLES2_CCE_BAD_TAGS;
+	/* The tags of ogles3 1.1's SDK (1.0.2 to 1.1), checked as it checks
+	 * them, with nothing for them to do here: the picture is always kept
+	 * after a swap, the frame is written into the screen's bitmap at the
+	 * emulator's own pace, and contexts take no semaphore. */
+	switch (tagValue(tags, OGLES3_CCT_PISTORM_SWAP_BEHAVIOR, OGLES3_SWAP_PRESERVED)) {
+	case OGLES3_SWAP_PRESERVED: case OGLES3_SWAP_DESTROYED: break;
+	default: error = OGLES2_CCE_BAD_TAGS;
+	}
+	switch (tagValue(tags, OGLES3_CCT_PISTORM_BUFFERS, 1)) {
+	case 1: case 2: case 3: break;
+	default: error = OGLES2_CCE_BAD_TAGS;
+	}
 	if (error != OGLES2_CCE_OK) {
 		FreeVec(c);
 		if (errcode) *errcode = error;
@@ -310,7 +324,10 @@ static void resize(struct OGLES2Context *ctx) {
 /* OGLES2_CCT_WINDOW (another window, or the same one after IDCMP_NEWSIZE)
  * for a context made with the program's window, and the answering tags.
  * OGLES2_CCT_VSYNC is taken and ignored: frames go into Amiga display
- * memory, which the emulator shows at its own pace. */
+ * memory, which the emulator shows at its own pace. So are ogles3's
+ * _PREPARE_TEXTURE and _PREPARE_VERTEX_ARRAY: a texture is the host
+ * driver's from glTexImage on, and a mesh's first draw converts it at the
+ * speed of the PC. */
 void ogles2_aglSetParams2(struct OGLES2Context *ctx, struct TagItem *tags) {
 	struct Window *window;
 	if (!ctx) return;

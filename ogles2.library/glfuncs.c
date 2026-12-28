@@ -100,6 +100,12 @@ static const char extensions3[] = "GL_OES_texture_npot GL_OES_element_index_uint
 	"GL_OES_compressed_ETC1_RGB8_texture GL_EXT_draw_elements_base_vertex GL_EXT_multi_draw_arrays "
 	"GL_EXT_texture_filter_anisotropic GL_EXT_texture_compression_s3tc GL_EXT_texture_compression_dxt1";
 
+#ifdef QT_OGLES3
+const char *ogles2_extensions3(struct OGLES2Context *ctx, const char *base); /* ogles3.library/es32.c */
+#else
+#define ogles2_extensions3(ctx, base) (base)
+#endif
+
 const GLubyte *ogles2_GLGetString(struct OGLES2Context *ctx, GLenum name) {
 	switch (name) {
 	case GL_VENDOR: return (const GLubyte *) vendor;
@@ -109,7 +115,7 @@ const GLubyte *ogles2_GLGetString(struct OGLES2Context *ctx, GLenum name) {
 	case GL_SHADING_LANGUAGE_VERSION:
 		return (const GLubyte *) (ctx && ctx->esVersion >= 31 ? shadingVersion31
 			: ctx && ctx->esVersion >= 30 ? shadingVersion3 : shadingVersion);
-	case GL_EXTENSIONS: return (const GLubyte *) (ctx && ctx->esVersion >= 30 ? extensions3 : extensions);
+	case GL_EXTENSIONS: return (const GLubyte *) (ctx && ctx->esVersion >= 30 ? ogles2_extensions3(ctx, extensions3) : extensions);
 	}
 	return (const GLubyte *) "";
 }
@@ -386,6 +392,7 @@ static GLuint *binding(struct OGLES2Context *ctx, GLenum target) {
 	case 0x92C0: return &ctx->atomicCounterBuffer;      /* GL_ATOMIC_COUNTER_BUFFER */
 	case 0x90EE: return &ctx->dispatchIndirectBuffer;   /* GL_DISPATCH_INDIRECT_BUFFER */
 	case 0x8F3F: return &ctx->drawIndirectBuffer;       /* GL_DRAW_INDIRECT_BUFFER */
+	case 0x8C2A: return &ctx->textureBuffer;            /* GL_TEXTURE_BUFFER */
 	}
 	return NULL;
 }
@@ -682,11 +689,21 @@ GLboolean ogles2_GLIsTexture(struct OGLES2Context *ctx, GLuint texture) { return
 void ogles2_GLTexParameterf(struct OGLES2Context *ctx, GLenum target, GLenum pname, GLfloat param) {
 	_glTexParameterf(target, pname, param);
 }
-/* GLES2's texture parameters are all single values. */
+/* GLES2's texture parameters are all single values; ES 3.x contexts have
+ * GL_EXT_texture_border_clamp's border colour too (ogles3.library/es32.c). */
+#ifdef QT_OGLES3
+void ogles2_parameterv(struct OGLES2Context *ctx, ULONG kind, ULONG object, GLenum pname, const void *params);
+#define borderColor(ctx, kind, target, pname, params) \
+	if (pname == 0x1004 && ctx && ctx->esVersion >= 30) { ogles2_parameterv(ctx, kind, target, pname, params); return; }
+#else
+#define borderColor(ctx, kind, target, pname, params)
+#endif
 void ogles2_GLTexParameterfv(struct OGLES2Context *ctx, GLenum target, GLenum pname, const GLfloat *params) {
+	borderColor(ctx, QT_OGLES2_PV_fv, target, pname, params)
 	if (params) _glTexParameterf(target, pname, params[0]);
 }
 void ogles2_GLTexParameteriv(struct OGLES2Context *ctx, GLenum target, GLenum pname, const GLint *params) {
+	borderColor(ctx, QT_OGLES2_PV_iv, target, pname, params)
 	if (params) callq(QT_OGLES2_C_TexParameteri, target, pname, (ULONG) params[0], 0, 0);
 }
 void ogles2_GLCopyTexImage2D(struct OGLES2Context *ctx, GLenum target, GLint level, GLenum internalformat, GLint x, GLint y,
@@ -994,9 +1011,11 @@ static int localValue(struct OGLES2Context *ctx, GLenum pname, GLint *value) {
 	{
 		int ogles2_debugValue(struct OGLES2Context *ctx, GLenum pname, GLint *value); /* es3more.c */
 		int ogles2_extensionCount(struct OGLES2Context *ctx); /* es3.c */
+		int ogles2_value32(struct OGLES2Context *ctx, GLenum pname, GLint *value); /* es32.c */
 		if (ogles2_debugValue(ctx, pname, value)) return 1;
 		/* GL_NUM_EXTENSIONS: the length of glGetStringi's list, not the host's count. */
 		if (pname == 0x821D) { *value = ogles2_extensionCount(ctx); return 1; }
+		if (ogles2_value32(ctx, pname, value)) return 1;
 	}
 #endif
 	/* OpenGL ES 3.x: its version, not the host's, and the buffers bound to
@@ -1033,7 +1052,14 @@ static void get(ULONG kind, GLenum pname, void *data) {
 }
 
 void ogles2_GLGetIntegerv(struct OGLES2Context *ctx, GLenum pname, GLint *data) {
-	if (data && !localValue(ctx, pname, data)) get(QT_OGLES2_GET_Integer, pname, data);
+	if (!data || localValue(ctx, pname, data)) return;
+	get(QT_OGLES2_GET_Integer, pname, data);
+#ifdef QT_OGLES3
+	if (pname == GL_COMPRESSED_TEXTURE_FORMATS) {
+		void ogles2_addFormats(struct OGLES2Context *ctx, GLint *data); /* es32.c */
+		ogles2_addFormats(ctx, data);
+	}
+#endif
 }
 void ogles2_GLGetFloatv(struct OGLES2Context *ctx, GLenum pname, GLfloat *data) {
 	GLint value;

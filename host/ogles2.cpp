@@ -221,6 +221,32 @@ namespace gl3test {
 	inline void CompressedTexImage3D(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLsizei, const void*) {}
 	inline void CompressedTexSubImage3D(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLsizei, const void*) {}
 	inline void ClipControl(GLenum, GLenum) {}
+	inline const GLubyte* GetStringi(GLenum, GLuint) { return 0; }
+	inline void Enablei(GLenum, GLuint) {}
+	inline void Disablei(GLenum, GLuint) {}
+	inline GLboolean IsEnabledi(GLenum, GLuint) { return 0; }
+	inline void ColorMaski(GLuint, GLboolean, GLboolean, GLboolean, GLboolean) {}
+	inline void BlendEquationSeparatei(GLuint, GLenum, GLenum) {}
+	inline void BlendEquationi(GLuint, GLenum) {}
+	inline void BlendFuncSeparatei(GLuint, GLenum, GLenum, GLenum, GLenum) {}
+	inline void MinSampleShading(GLfloat) {}
+	inline void FramebufferTexture(GLenum, GLenum, GLuint, GLint) {}
+	inline void TexStorage3DMultisample(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei, GLboolean) {}
+	inline void TexBuffer(GLenum, GLenum, GLuint) {}
+	inline void TexBufferRange(GLenum, GLenum, GLuint, GLintptr, GLsizeiptr) {}
+	inline void CopyImageSubData(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei,
+		GLsizei, GLsizei) {}
+	inline void TexParameterIiv(GLenum, GLenum, const GLint*) {}
+	inline void TexParameterIuiv(GLenum, GLenum, const GLuint*) {}
+	inline void GetTexParameterIiv(GLenum, GLenum, GLint*) {}
+	inline void GetTexParameterIuiv(GLenum, GLenum, GLuint*) {}
+	inline void SamplerParameterfv(GLuint, GLenum, const GLfloat*) {}
+	inline void SamplerParameteriv(GLuint, GLenum, const GLint*) {}
+	inline void SamplerParameterIiv(GLuint, GLenum, const GLint*) {}
+	inline void SamplerParameterIuiv(GLuint, GLenum, const GLuint*) {}
+	inline void GetSamplerParameterIiv(GLuint, GLenum, GLint*) {}
+	inline void GetSamplerParameterIuiv(GLuint, GLenum, GLuint*) {}
+	inline void BlendBarrierKHR() {}
 	inline void GetFramebufferParameteriv(GLenum, GLenum, GLint* p) { if (p) *p = 0; }
 }
 #define QT_GL3(name) gl3test::name
@@ -234,6 +260,7 @@ namespace gl3 { inline bool has43() { return true; } }
 #include <vector>
 #include "gldecode.h"
 #include "oglescmd.h"
+#include "astc.h"
 
 #ifndef GL_ARRAY_BUFFER
 #define GL_ARRAY_BUFFER 0x8892
@@ -513,37 +540,133 @@ namespace ogles2 {
 		return line.find("300") != std::string::npos ? 300 : 0;
 	}
 
+	uint32_t features(); // QT_OGLES2_F_*, of the current context
+
+	// The ES extensions an ES 3 source may name (GLSL ES 3.00/3.10), and
+	// what becomes of them: most are plain GLSL 4.30, so their #extension
+	// line goes; two are extensions of the desktop language as well, under
+	// the same name, and stay where the host has them (needs: that bit).
+	struct ShaderExtension { const char* name; int since; uint32_t needs; bool kept; };
+	const ShaderExtension shaderExtensions[] = {
+		{"GL_EXT_shader_framebuffer_fetch", 300, QT_OGLES2_F_Fetch, true},
+		{"GL_KHR_blend_equation_advanced", 300, QT_OGLES2_F_AdvancedBlend, true},
+		{"GL_OES_sample_variables", 300, QT_OGLES2_F_Desktop43, false},
+		{"GL_OES_shader_multisample_interpolation", 300, QT_OGLES2_F_Desktop43, false},
+		{"GL_OES_shader_image_atomic", 310, QT_OGLES2_F_Desktop43, false},
+		{"GL_OES_texture_storage_multisample_2d_array", 310, QT_OGLES2_F_Desktop43, false},
+		{"GL_OES_geometry_shader", 310, QT_OGLES2_F_Desktop43, false},
+		{"GL_EXT_geometry_shader", 310, QT_OGLES2_F_Desktop43, false},
+		{"GL_OES_geometry_point_size", 310, QT_OGLES2_F_Desktop43, false},
+		{"GL_EXT_geometry_point_size", 310, QT_OGLES2_F_Desktop43, false},
+		{"GL_OES_shader_io_blocks", 310, QT_OGLES2_F_Desktop43, false},
+		{"GL_EXT_shader_io_blocks", 310, QT_OGLES2_F_Desktop43, false},
+		{"GL_OES_texture_buffer", 310, QT_OGLES2_F_Desktop43, false},
+		{"GL_EXT_texture_buffer", 310, QT_OGLES2_F_Desktop43, false},
+		{"GL_OES_texture_cube_map_array", 310, QT_OGLES2_F_Desktop43, false},
+		{"GL_EXT_texture_cube_map_array", 310, QT_OGLES2_F_Desktop43, false}
+	};
+	const size_t shaderExtensionCount = sizeof(shaderExtensions) / sizeof(shaderExtensions[0]);
+
+	bool identifierChar(char c) {
+		return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+	}
+
+	// The shaderExtensions entry of the name at in line, or -1.
+	int shaderExtensionAt(const std::string& line, size_t at) {
+		size_t end = at;
+		while (end < line.size() && identifierChar(line[end])) ++end;
+		for (size_t i = 0; i < shaderExtensionCount; ++i)
+			if (line.compare(at, end - at, shaderExtensions[i].name) == 0) return static_cast<int>(i);
+		return -1;
+	}
+
+	// An ES 3.00/3.10 source as desktop GLSL (see coreSource).
+	std::string coreSource3(const std::string& source, GLint type, int es) {
+		const uint32_t has = features();
+		std::string body, hoisted;
+		bool used[shaderExtensionCount] = {false};
+		bool needs43 = es == 310;
+		int depth = 0; // of #if
+		size_t start = 0;
+		while (start < source.size()) {
+			size_t end = source.find('\n', start);
+			if (end == std::string::npos) end = source.size();
+			std::string line = source.substr(start, end - start);
+			start = end + 1;
+			size_t at = line.find_first_not_of(" \t");
+			if (at != std::string::npos && line[at] == '#') {
+				at = line.find_first_not_of(" \t", at + 1);
+				size_t word = at;
+				while (at != std::string::npos && at < line.size() && identifierChar(line[at])) ++at;
+				std::string directive = word == std::string::npos ? std::string() : line.substr(word, at - word);
+				if (directive == "version") line.clear();
+				else if (directive == "extension") {
+					size_t name = line.find_first_not_of(" \t", at);
+					int which = name == std::string::npos ? -1 : shaderExtensionAt(line, name);
+					if (which >= 0 && (has & shaderExtensions[which].needs)) {
+						if (!shaderExtensions[which].kept) {
+							needs43 = true;
+							line.clear();
+						}
+						// The declarations put before the source would come
+						// before it, which GLSL does not allow.
+						else if (depth == 0) {
+							hoisted += line + "\n";
+							line.clear();
+						}
+					}
+				}
+				else if (directive == "if" || directive == "ifdef" || directive == "ifndef" || directive == "elif") {
+					if (directive != "elif") ++depth;
+					// The extensions' macros: desktop GLSL does not have the
+					// ES ones, and names starting with GL_ cannot be defined.
+					for (size_t i = at; i < line.size();) {
+						if (!identifierChar(line[i])) {
+							++i;
+							continue;
+						}
+						size_t from = i;
+						while (i < line.size() && identifierChar(line[i])) ++i;
+						int which = shaderExtensionAt(line, from);
+						if (which < 0) continue;
+						line.insert(from, "QT_");
+						i += 3;
+						used[which] = true;
+					}
+				}
+				else if (directive == "endif") --depth;
+			}
+			body += line;
+			body += '\n';
+		}
+		std::string out = needs43 ? "#version 430 core\n" : "#version 330 core\n";
+		// A shader redeclares gl_PerVertex unless it does so itself: desktop
+		// OpenGL wants that in a separable program (NVIDIA's compiler refuses
+		// one without it; GLSL ES does not need the block), and it does no
+		// harm in others. GLSL 3.30 has the redeclaration only with
+		// ARB_separate_shader_objects, which a host without OpenGL 4.3 may
+		// lack: then it is left out.
+		bool redeclare = (type == 0x8B31 || type == 0x8DD9) && (needs43 || gl3::has43()) // GL_VERTEX_SHADER, GL_GEOMETRY_SHADER
+			&& source.find("gl_PerVertex") == std::string::npos;
+		if (redeclare && !needs43) out += "#extension GL_ARB_separate_shader_objects : enable\n";
+		out += hoisted;
+		for (size_t i = 0; i < shaderExtensionCount; ++i)
+			if (used[i] && (has & shaderExtensions[i].needs) && es >= shaderExtensions[i].since)
+				out += std::string("#define QT_") + shaderExtensions[i].name + " 1\n";
+		if (redeclare && type == 0x8DD9) out += "in gl_PerVertex { vec4 gl_Position; float gl_PointSize; } gl_in[];\n";
+		if (redeclare) out += "out gl_PerVertex { vec4 gl_Position; float gl_PointSize; };\n";
+		return out + "#line 1\n" + body;
+	}
+
 	std::string coreSource(const std::string& source, GLint type) {
 		bool fragment = type == 0x8B30; // GL_FRAGMENT_SHADER
 		// GLSL ES 3.00 (ogles3.library, docs/phase10-ogles3.md) is GLSL 3.30
 		// core's near enough as it is: in/out, layout(location), uniform
 		// blocks, texture(); precision statements compile there too. GLSL ES
 		// 3.10 (compute shaders, storage buffers, images, binding layouts) is
-		// GLSL 4.30's. Only the #version line changes, and a vertex shader
-		// redeclares gl_PerVertex: desktop OpenGL wants that in a separable
-		// program (NVIDIA's compiler refuses one without it; GLSL ES does not
-		// have the block), and it does no harm in others. GLSL 3.30 has the
-		// redeclaration only with ARB_separate_shader_objects, which a host
-		// without OpenGL 4.3 may lack: then it is left out.
-		if (int es = es3Source(source)) {
-			std::string out = es == 310 ? "#version 430 core\n" : "#version 330 core\n";
-			if (type == 0x8B31 && (es == 310 || gl3::has43())) { // GL_VERTEX_SHADER
-				if (es != 310) out += "#extension GL_ARB_separate_shader_objects : enable\n";
-				out += "out gl_PerVertex { vec4 gl_Position; float gl_PointSize; };\n";
-			}
-			out += "#line 1\n";
-			size_t start = 0;
-			while (start < source.size()) {
-				size_t end = source.find('\n', start);
-				if (end == std::string::npos) end = source.size();
-				std::string line = source.substr(start, end - start);
-				size_t first = line.find_first_not_of(" \t");
-				if (!(first != std::string::npos && line.compare(first, 8, "#version") == 0)) out += line;
-				out += '\n';
-				start = end + 1;
-			}
-			return out;
-		}
+		// GLSL 4.30's. Only the #version line and the extensions' change
+		// (coreSource3).
+		if (int es = es3Source(source)) return coreSource3(source, type, es);
 		std::string out =
 			"#version 330 core\n"
 			"#define texture2D texture\n"
@@ -744,6 +867,8 @@ namespace ogles2 {
 		std::map<uint32_t, UniformBinding> storageBuffers;  // shader storage buffers (ES 3.1), by binding index
 		std::map<uint32_t, UniformBinding> atomicBuffers;   // atomic counter buffers (ES 3.1), by binding index
 		std::map<uint32_t, GLuint> captures; // a fake buffer's host buffer transform feedback writes into
+		std::map<uint32_t, GLuint> writtenImages; // image units bound for writing (ES 3.1), by unit: the texture
+		uint32_t features; // QT_OGLES2_F_*, 0 until asked for
 		// Multisampling (QT_OGLES2_C_Msaa, see "MSAA" below): samples (0 =
 		// off), the multisampled stand-ins by the program's host framebuffer,
 		// and which of them is bound for drawing in place of drawReal.
@@ -756,7 +881,7 @@ namespace ogles2 {
 		int msaa;
 		std::map<GLuint, Shadow> shadows;
 		GLuint drawReal, drawShadow;
-		PerGL() : elements(0), staging(0), msaa(0), drawReal(0), drawShadow(0) { memset(stream, 0, sizeof(stream)); }
+		PerGL() : elements(0), staging(0), features(0), msaa(0), drawReal(0), drawShadow(0) { memset(stream, 0, sizeof(stream)); }
 	};
 	std::map<uintptr_t, PerGL> perGL;
 	std::vector<float> scratch;
@@ -766,6 +891,50 @@ namespace ogles2 {
 	// name, as the bytes are: a context sharing objects with the writer reads
 	// what it wrote.
 	std::map<uint32_t, uintptr_t> gpuWritten;
+
+	bool hostExtension(const char* name) {
+#ifndef QT_TEST
+		if (!gl3::GetStringi) return false;
+#endif
+		GLint n = 0;
+		QT_GL(GetIntegerv)(0x821D, &n); // GL_NUM_EXTENSIONS
+		for (GLint i = 0; i < n; ++i) {
+			const GLubyte* e = QT_GL3(GetStringi)(0x1F03, static_cast<GLuint>(i)); // GL_EXTENSIONS
+			if (e && !strcmp(reinterpret_cast<const char*>(e), name)) return true;
+		}
+		return false;
+	}
+
+	// What the current context has of OpenGL ES 3.2's features
+	// (QT_OGLES2_C_Features).
+	uint32_t features() {
+		uint32_t& known = perGL[currentGL()].features;
+		if (known) return known;
+		uint32_t has = QT_OGLES2_F_Known;
+		bool all = gl3::has43();
+#ifndef QT_TEST
+		all = all && gl3::Enablei && gl3::Disablei && gl3::IsEnabledi && gl3::ColorMaski && gl3::BlendEquationSeparatei
+			&& gl3::BlendEquationi && gl3::BlendFuncSeparatei && gl3::MinSampleShading && gl3::FramebufferTexture
+			&& gl3::TexStorage3DMultisample && gl3::TexBuffer && gl3::TexBufferRange && gl3::CopyImageSubData
+			&& gl3::TexParameterIiv && gl3::TexParameterIuiv && gl3::GetTexParameterIiv && gl3::GetTexParameterIuiv
+			&& gl3::SamplerParameterfv && gl3::SamplerParameteriv && gl3::SamplerParameterIiv && gl3::SamplerParameterIuiv
+			&& gl3::GetSamplerParameterIiv && gl3::GetSamplerParameterIuiv;
+#endif
+		if (all) has |= QT_OGLES2_F_Desktop43;
+		bool barrier = true;
+#ifndef QT_TEST
+		barrier = gl3::BlendBarrierKHR != 0;
+#endif
+		if (all && barrier && hostExtension("GL_KHR_blend_equation_advanced")) {
+			has |= QT_OGLES2_F_AdvancedBlend;
+			if (hostExtension("GL_KHR_blend_equation_advanced_coherent")) has |= QT_OGLES2_F_CoherentBlend;
+		}
+		if (all && hostExtension("GL_EXT_shader_framebuffer_fetch")) has |= QT_OGLES2_F_Fetch;
+		if (hostExtension("GL_EXT_texture_sRGB_decode")) has |= QT_OGLES2_F_SrgbDecode;
+		if (hostExtension("GL_ARB_texture_stencil8")) has |= QT_OGLES2_F_Stencil8;
+		if (hostExtension("GL_KHR_texture_compression_astc_ldr")) has |= QT_OGLES2_F_Astc;
+		return known = has;
+	}
 
 	// --- MSAA ----------------------------------------------------------------
 	//
@@ -826,7 +995,9 @@ namespace ogles2 {
 			GLint textureLevel = 0, textureFace = 0;
 			QT_GL3(GetFramebufferAttachmentParameteriv)(draw, color0, level, &textureLevel);
 			QT_GL3(GetFramebufferAttachmentParameteriv)(draw, color0, face, &textureFace);
-			if (textureLevel || textureFace) return false;
+			GLint layered = 0;
+			if (gl3::has43()) QT_GL3(GetFramebufferAttachmentParameteriv)(draw, color0, 0x8DA7, &layered); // _LAYERED
+			if (textureLevel || textureFace || layered) return false;
 			std::map<std::pair<uintptr_t, GLuint>, TextureSize>::const_iterator t =
 				textureSizes.find(std::make_pair(currentGroup(), static_cast<GLuint>(colorName)));
 			if (t == textureSizes.end()) return false;
@@ -1167,6 +1338,7 @@ namespace ogles2 {
 		std::map<Layout, Cached>::iterator entry = w->second.cached.find(wordsKey(name));
 		if (!b || b->size() < 4 || entry == w->second.cached.end() || !entry->second.gl) return;
 		uint32_t size = static_cast<uint32_t>(b->size()) & ~3u;
+		if (gl3::has43()) QT_GL3(MemoryBarrier)(0x200); // GL_BUFFER_UPDATE_BARRIER_BIT: shader writes seen by the read below
 		QT_GL3(BindBuffer)(GL_COPY_READ_BUFFER, entry->second.gl);
 		QT_GL3(GetBufferSubData)(GL_COPY_READ_BUFFER, 0, static_cast<GLsizeiptr>(size), &(*b)[0]);
 		swapUnits(&(*b)[0], size, 4);
@@ -1196,9 +1368,136 @@ namespace ogles2 {
 		}
 	}
 
+	// --- Texture buffers (GL_EXT_texture_buffer) -----------------------------
+	//
+	// A buffer texture reads a fake buffer through a host buffer in host
+	// order: for the formats of 32-bit components the word copy (wordsOf)
+	// uniform and storage buffers use too, for the 8- and 16-bit ones a copy
+	// of its own (own), as their components are swapped otherwise. Both
+	// follow the fake buffer before each draw and dispatch. What an image
+	// unit writes through one comes back lazily with the word copy
+	// (gpuWritten), at once with an own copy.
+	struct TextureBuffer {
+		uint32_t buffer, offset, size; // the fake buffer's name; size 0: all of it
+		GLenum format;
+		uint32_t unit;                 // the size of a component
+		uintptr_t home;                // the context whose word copy is attached
+		GLuint attached, own;
+		uint64_t version;              // own's
+	};
+	typedef std::map<std::pair<uintptr_t, GLuint>, TextureBuffer> TextureBuffers; // by (group, texture)
+	TextureBuffers textureBuffers;
+
+	uint32_t textureBufferUnit(GLenum format) {
+		switch (format) {
+		case 0x8229: case 0x822B: case 0x8058: // R8, RG8, RGBA8
+		case 0x8231: case 0x8232: case 0x8237: case 0x8238: case 0x8D8E: case 0x8D7C: // R8I, R8UI, RG8I, RG8UI, RGBA8I, RGBA8UI
+			return 1;
+		case 0x822D: case 0x822F: case 0x881A: // R16F, RG16F, RGBA16F
+		case 0x8233: case 0x8234: case 0x8239: case 0x823A: case 0x8D88: case 0x8D76: // R16I, R16UI, RG16I, RG16UI, RGBA16I, RGBA16UI
+			return 2;
+		}
+		return 4;
+	}
+
+	void attachTextureBuffer(GLuint texture, TextureBuffer& t, GLuint host) {
+		GLint bound = 0;
+		QT_GL(GetIntegerv)(0x8C2C, &bound); // GL_TEXTURE_BINDING_BUFFER
+		if (static_cast<GLuint>(bound) != texture) QT_GL(BindTexture)(0x8C2A, texture); // GL_TEXTURE_BUFFER
+		if (t.size || t.offset) {
+			uint32_t size = t.size ? t.size : static_cast<uint32_t>(buffer(t.buffer)->size()) - t.offset;
+			QT_GL3(TexBufferRange)(0x8C2A, t.format, host, static_cast<GLintptr>(t.offset), static_cast<GLsizeiptr>(size));
+		}
+		else QT_GL3(TexBuffer)(0x8C2A, t.format, host);
+		if (static_cast<GLuint>(bound) != texture) QT_GL(BindTexture)(0x8C2A, static_cast<GLuint>(bound));
+		t.attached = host;
+	}
+
+	void refreshTextureBuffer(GLuint texture, TextureBuffer& t) {
+		std::vector<uint8_t>* b = buffer(t.buffer);
+		if (!b || b->size() < 4 || t.offset >= b->size()) return;
+		if (t.unit == 4) {
+			if (perGL.find(t.home) == perGL.end()) t.home = currentGL();
+			PerGL& home = perGL[t.home];
+			std::map<uint32_t, uintptr_t>::const_iterator written = gpuWritten.find(t.buffer);
+			GLuint copy;
+			if (written != gpuWritten.end() && written->second == t.home) copy = home.cached[wordsKey(t.buffer)].gl;
+			else {
+				if (written != gpuWritten.end()) syncBack(home, t.buffer);
+				copy = cachedArray(home, wordsOf(t.buffer), 0, static_cast<uint32_t>(b->size() / 4) - 1, true);
+			}
+			if (copy && copy != t.attached) attachTextureBuffer(texture, t, copy);
+			return;
+		}
+		syncBack(perGL[currentGL()], t.buffer);
+		uint64_t version = versions[t.buffer].version;
+		if (t.own && t.version == version) return;
+		std::vector<uint8_t> copy(*b);
+		swapUnits(&copy[0], copy.size(), t.unit);
+		if (!t.own) QT_GL3(GenBuffers)(1, &t.own);
+		QT_GL3(BindBuffer)(GL_COPY_WRITE_BUFFER, t.own);
+		QT_GL3(BufferData)(GL_COPY_WRITE_BUFFER, static_cast<GLsizeiptr>(copy.size()), &copy[0], GL_DYNAMIC_DRAW);
+		t.version = version;
+		if (t.attached != t.own) attachTextureBuffer(texture, t, t.own);
+	}
+
+	void refreshTextureBuffers() {
+		if (textureBuffers.empty()) return;
+		uintptr_t group = currentGroup();
+		for (TextureBuffers::iterator t = textureBuffers.lower_bound(std::make_pair(group, GLuint(0)));
+				t != textureBuffers.end() && t->first.first == group; ++t)
+			refreshTextureBuffer(t->first.second, t->second);
+	}
+
+	void dropTextureBuffer(TextureBuffers::iterator t) {
+		if (t == textureBuffers.end()) return;
+		if (t->second.own) QT_GL3(DeleteBuffers)(1, &t->second.own); // the texture keeps its data as long as it is attached
+		textureBuffers.erase(t);
+	}
+
+	// glTexBuffer/glTexBufferRange.
+	void texBuffer(GLenum target, GLenum format, uint32_t name, uint32_t offset, uint32_t size) {
+		GLint bound = 0;
+		QT_GL(GetIntegerv)(0x8C2C, &bound);
+		if (target != 0x8C2A || !bound) {
+			QT_GL3(TexBuffer)(target, format, 0); // OpenGL's own error, or the default texture
+			return;
+		}
+		std::pair<uintptr_t, GLuint> key(currentGroup(), static_cast<GLuint>(bound));
+		dropTextureBuffer(textureBuffers.find(key));
+		QT_GL3(TexBuffer)(target, format, 0);
+		if (!name || !buffer(name)) return;
+		TextureBuffer t = {name, offset, size, format, textureBufferUnit(format), currentGL(), 0, 0, 0};
+		textureBuffers[key] = t;
+		refreshTextureBuffer(key.second, textureBuffers[key]);
+	}
+
+	// After a dispatch or draw: buffer textures an image unit may have
+	// written through.
+	void markWrittenImages(PerGL& gl) {
+		for (std::map<uint32_t, GLuint>::const_iterator i = gl.writtenImages.begin(); i != gl.writtenImages.end(); ++i) {
+			TextureBuffers::iterator t = textureBuffers.find(std::make_pair(currentGroup(), i->second));
+			if (t == textureBuffers.end()) continue;
+			TextureBuffer& tb = t->second;
+			if (tb.unit == 4) {
+				gpuWritten[tb.buffer] = tb.home;
+				continue;
+			}
+			std::vector<uint8_t>* b = buffer(tb.buffer);
+			if (!b || b->empty() || !tb.own) continue;
+			QT_GL3(MemoryBarrier)(0x200); // GL_BUFFER_UPDATE_BARRIER_BIT
+			QT_GL3(BindBuffer)(GL_COPY_READ_BUFFER, tb.own);
+			QT_GL3(GetBufferSubData)(GL_COPY_READ_BUFFER, 0, static_cast<GLsizeiptr>(b->size()), &(*b)[0]);
+			swapUnits(&(*b)[0], b->size(), tb.unit);
+			recordChange(tb.buffer, 0, static_cast<uint32_t>(b->size()));
+			tb.version = versions[tb.buffer].version;
+		}
+	}
+
 	void bindUniformBuffers(PerGL& gl) {
 		bindBuffers(gl, gl.uniformBuffers, GL_UNIFORM_BUFFER);
 		if (!gl3::has43()) return;
+		refreshTextureBuffers();
 		bindBuffers(gl, gl.storageBuffers, GL_SHADER_STORAGE_BUFFER);
 		bindBuffers(gl, gl.atomicBuffers, GL_ATOMIC_COUNTER_BUFFER);
 	}
@@ -1211,6 +1510,7 @@ namespace ogles2 {
 			gpuWritten[u->second.buffer] = current;
 		for (std::map<uint32_t, UniformBinding>::const_iterator u = gl.atomicBuffers.begin(); u != gl.atomicBuffers.end(); ++u)
 			gpuWritten[u->second.buffer] = current;
+		if (!gl.writtenImages.empty() && !textureBuffers.empty()) markWrittenImages(gl);
 	}
 
 	bool bindBufferRange(const Command& c) {
@@ -1414,6 +1714,15 @@ namespace ogles2 {
 	void forgetBuffer(uint32_t name) {
 		uintptr_t current = currentGL();
 		gpuWritten.erase(name);
+		for (TextureBuffers::iterator t = textureBuffers.begin(); t != textureBuffers.end();) {
+			TextureBuffers::iterator next = t;
+			++next;
+			if (t->second.buffer == name) {
+				if (t->first.first == groupOf(current)) dropTextureBuffer(t);
+				else textureBuffers.erase(t);
+			}
+			t = next;
+		}
 		for (std::map<uintptr_t, PerGL>::iterator g = perGL.begin(); g != perGL.end(); ++g) {
 			std::map<uint32_t, GLuint>::iterator capture = g->second.captures.find(name);
 			if (capture != g->second.captures.end()) {
@@ -1464,6 +1773,12 @@ namespace ogles2 {
 			if (!gl.orphans.empty()) QT_GL3(DeleteBuffers)(static_cast<GLsizei>(gl.orphans.size()), &gl.orphans[0]);
 			for (std::map<GLuint, PerGL::Shadow>::iterator s = gl.shadows.begin(); s != gl.shadows.end(); ++s) deleteShadow(s->second);
 			perGL.erase(it);
+		}
+		for (TextureBuffers::iterator t = textureBuffers.begin(); last && t != textureBuffers.end();) {
+			TextureBuffers::iterator next = t;
+			++next;
+			if (t->first.first == group) dropTextureBuffer(t);
+			t = next;
 		}
 		for (std::map<ShaderKey, std::string>::iterator i = sources.begin(); last && i != sources.end();) {
 			if (i->first.first == group) sources.erase(i++);
@@ -1641,7 +1956,10 @@ namespace ogles2 {
 		}
 		switch (kind) {
 		case QT_OGLES2_K_Texture:
-			for (uint32_t i = 0; i < n; ++i) textureSizes.erase(std::make_pair(currentGroup(), names[i]));
+			for (uint32_t i = 0; i < n; ++i) {
+				textureSizes.erase(std::make_pair(currentGroup(), names[i]));
+				dropTextureBuffer(textureBuffers.find(std::make_pair(currentGroup(), names[i])));
+			}
 			QT_GL(DeleteTextures)(static_cast<GLsizei>(n), names);
 			break;
 		case QT_OGLES2_K_Framebuffer: {
@@ -1699,6 +2017,7 @@ namespace ogles2 {
 			{0x906F, 4, 2}, // RGB10_A2UI
 		};
 		switch (internalformat) {
+		case 0x8D48: format = 0x1901; type = GL_UNSIGNED_BYTE; return; // STENCIL_INDEX8: STENCIL_INDEX
 		case 0x81A5: case 0x81A6: case 0x8CAC: // DEPTH_COMPONENT16, 24, 32F
 			format = 0x1902; type = GL_UNSIGNED_INT; return; // GL_DEPTH_COMPONENT
 		case 0x88F0: format = 0x84F9; type = 0x84FA; return; // DEPTH24_STENCIL8: DEPTH_STENCIL, UNSIGNED_INT_24_8
@@ -1718,16 +2037,64 @@ namespace ogles2 {
 
 	void swizzle(GLenum target, GLenum gles2Format);
 
+	// The block of a compressed format (S3TC, ETC1, ETC2/EAC, ASTC); false
+	// for others.
+	bool compressedBlock(GLenum format, int& width, int& height, uint32_t& bytes) {
+		bool srgb;
+		width = height = 4;
+		bytes = 16;
+		if (astc::format(format, width, height, srgb)) return true;
+		switch (format) {
+		case 0x83F0: case 0x83F1: case 0x8D64: // DXT1 RGB and RGBA, ETC1
+		case 0x9270: case 0x9271: case 0x9274: case 0x9275: case 0x9276: case 0x9277: // R11, RGB8_ETC2, SRGB8_ETC2, and with 1-bit alpha
+			bytes = 8;
+			return true;
+		case 0x83F2: case 0x83F3: case 0x9272: case 0x9273: case 0x9278: case 0x9279: // DXT3, DXT5, RG11, RGBA8_ETC2_EAC, SRGB8_ALPHA8_ETC2_EAC
+			return true;
+		}
+		return false;
+	}
+
+	// An ASTC format the host's OpenGL does not have, as what host/astc.cpp
+	// decodes it to; false for others.
+	bool decodedAstc(GLenum format, GLenum& internalformat) {
+		int width, height;
+		bool srgb;
+		if (!astc::format(format, width, height, srgb) || (features() & QT_OGLES2_F_Astc)) return false;
+		internalformat = srgb ? 0x8C43 : 0x8058; // GL_SRGB8_ALPHA8, GL_RGBA8
+		return true;
+	}
+
 	// glTexStorage2D/3D as glTexImage2D/3D without data, level by level
 	// (OpenGL 4.2 has glTexStorage itself; 3.3 core is what the host
 	// asks for), the levels beyond them cut off with GL_TEXTURE_MAX_LEVEL.
 	void texStorage(GLenum target, GLsizei levels, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, bool three) {
 		GLenum format, type;
 		if (internalformat == 0x8D62) internalformat = 0x8051; // GL_RGB565 -> GL_RGB8, as glRenderbufferStorage's
+		if (internalformat == 0x8D64) internalformat = 0x9274; // ETC1 as ETC2's RGB8
+		decodedAstc(internalformat, internalformat);
+		int blockWidth, blockHeight;
+		uint32_t blockBytes;
+		const bool compressed = compressedBlock(internalformat, blockWidth, blockHeight, blockBytes);
+		std::vector<uint8_t> zeros;
 		storageFormat(internalformat, format, type);
 		if (!three) recordTexture(target, 0, static_cast<GLint>(internalformat), width, height);
 		for (GLsizei level = 0; level < levels; ++level) {
-			if (three) QT_GL3(TexImage3D)(target, level, static_cast<GLint>(internalformat), width, height, depth, 0, format, type, 0);
+			if (compressed) {
+				size_t size = static_cast<size_t>((width + blockWidth - 1) / blockWidth) * ((height + blockHeight - 1) / blockHeight)
+					* blockBytes * (three ? depth : 1);
+				if (width <= 0 || height <= 0 || depth <= 0 || size > (256u << 20)) break;
+				zeros.resize(size);
+				GLsizei n = static_cast<GLsizei>(size);
+				if (three) QT_GL3(CompressedTexImage3D)(target, level, internalformat, width, height, depth, 0, n, &zeros[0]);
+				else if (target == GL_TEXTURE_CUBE_MAP) {
+					for (GLenum face = 0; face < 6; ++face)
+						QT_GL3(CompressedTexImage2D)(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, level, internalformat, width, height, 0, n,
+							&zeros[0]);
+				}
+				else QT_GL3(CompressedTexImage2D)(target, level, internalformat, width, height, 0, n, &zeros[0]);
+			}
+			else if (three) QT_GL3(TexImage3D)(target, level, static_cast<GLint>(internalformat), width, height, depth, 0, format, type, 0);
 			else if (target == GL_TEXTURE_CUBE_MAP) {
 				for (GLenum face = 0; face < 6; ++face)
 					QT_GL(TexImage2D)(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, level, static_cast<GLint>(internalformat), width, height, 0, format, type, 0);
@@ -1739,6 +2106,60 @@ namespace ogles2 {
 		}
 		QT_GL(TexParameteri)(target, GL_TEXTURE_MAX_LEVEL, levels - 1);
 		swizzle(target, 0);
+	}
+
+	// QT_OGLES2_CALL's OpenGL ES 3.2 sub-ops (QT_OGLES2_F_Desktop43).
+	int32_t call32(const Command& c) {
+		uint32_t w0 = c.u(2), w1 = c.u(3), w2 = c.u(4), w3 = c.u(5), w4 = c.u(6), w5 = c.u(7), w6 = c.u(8);
+		switch (c.u(1)) {
+		case QT_OGLES2_C_Enablei:
+			if (w2) QT_GL3(Enablei)(static_cast<GLenum>(w0), w1);
+			else QT_GL3(Disablei)(static_cast<GLenum>(w0), w1);
+			break;
+		case QT_OGLES2_C_IsEnabledi: return QT_GL3(IsEnabledi)(static_cast<GLenum>(w0), w1) ? 1 : 0;
+		case QT_OGLES2_C_ColorMaski:
+			QT_GL3(ColorMaski)(w0, w1 ? GL_TRUE : GL_FALSE, w2 ? GL_TRUE : GL_FALSE, w3 ? GL_TRUE : GL_FALSE, w4 ? GL_TRUE : GL_FALSE);
+			break;
+		case QT_OGLES2_C_BlendEquationi:
+			// The advanced equations are glBlendEquationi's only.
+			if (w1 == w2) QT_GL3(BlendEquationi)(w0, static_cast<GLenum>(w1));
+			else QT_GL3(BlendEquationSeparatei)(w0, static_cast<GLenum>(w1), static_cast<GLenum>(w2));
+			break;
+		case QT_OGLES2_C_BlendFunci:
+			QT_GL3(BlendFuncSeparatei)(w0, static_cast<GLenum>(w1), static_cast<GLenum>(w2), static_cast<GLenum>(w3),
+				static_cast<GLenum>(w4));
+			break;
+		case QT_OGLES2_C_FramebufferTexture:
+			onReal(static_cast<GLenum>(w0), [&]() {
+				QT_GL3(FramebufferTexture)(static_cast<GLenum>(w0), static_cast<GLenum>(w1), w2, static_cast<GLint>(w3));
+			}, true);
+			break;
+		case QT_OGLES2_C_TexStorage3DMultisample:
+			QT_GL3(TexStorage3DMultisample)(static_cast<GLenum>(w0), static_cast<GLsizei>(w1), static_cast<GLenum>(w2),
+				static_cast<GLsizei>(w3), static_cast<GLsizei>(w4), static_cast<GLsizei>(w5), w6 ? GL_TRUE : GL_FALSE);
+			break;
+		case QT_OGLES2_C_MinSampleShading: QT_GL3(MinSampleShading)(c.f(2)); break;
+		case QT_OGLES2_C_BlendBarrier: if (features() & QT_OGLES2_F_AdvancedBlend) QT_GL3(BlendBarrierKHR)(); break;
+		case QT_OGLES2_C_TexBuffer: texBuffer(static_cast<GLenum>(w0), static_cast<GLenum>(w1), w2, w3, w4); break;
+		case QT_OGLES2_C_Parameterv: {
+			GLenum target = static_cast<GLenum>(w1), pname = static_cast<GLenum>(w2);
+			GLuint u[4] = {w3, w4, w5, w6};
+			GLint* i = reinterpret_cast<GLint*>(u);
+			GLfloat f[4] = {c.f(5), c.f(6), c.f(7), c.f(8)};
+			switch (w0) {
+			case QT_OGLES2_PV_fv: QT_GL(TexParameterfv)(target, pname, f); break;
+			case QT_OGLES2_PV_iv: QT_GL(TexParameteriv)(target, pname, i); break;
+			case QT_OGLES2_PV_Iiv: QT_GL3(TexParameterIiv)(target, pname, i); break;
+			case QT_OGLES2_PV_Iuiv: QT_GL3(TexParameterIuiv)(target, pname, u); break;
+			case QT_OGLES2_PV_Sampler + QT_OGLES2_PV_fv: QT_GL3(SamplerParameterfv)(w1, pname, f); break;
+			case QT_OGLES2_PV_Sampler + QT_OGLES2_PV_iv: QT_GL3(SamplerParameteriv)(w1, pname, i); break;
+			case QT_OGLES2_PV_Sampler + QT_OGLES2_PV_Iiv: QT_GL3(SamplerParameterIiv)(w1, pname, i); break;
+			case QT_OGLES2_PV_Sampler + QT_OGLES2_PV_Iuiv: QT_GL3(SamplerParameterIuiv)(w1, pname, u); break;
+			}
+			break;
+		}
+		}
+		return 0;
 	}
 
 	int32_t call(const Command& c) {
@@ -1858,9 +2279,13 @@ namespace ogles2 {
 		case QT_OGLES2_C_Has43: return gl3::has43() ? 1 : 0;
 		case QT_OGLES2_C_MemoryBarrier: if (gl3::has43()) QT_GL3(MemoryBarrier)(w0); break;
 		case QT_OGLES2_C_BindImageTexture:
-			if (gl3::has43())
+			if (gl3::has43()) {
 				QT_GL3(BindImageTexture)(w0, w1, static_cast<GLint>(w2), w3 ? GL_TRUE : GL_FALSE, static_cast<GLint>(w4),
 					static_cast<GLenum>(w5), static_cast<GLenum>(w6));
+				PerGL& gl = perGL[currentGL()];
+				if (w1 && w5 != 0x88B8) gl.writtenImages[w0] = w1; // not GL_READ_ONLY
+				else gl.writtenImages.erase(w0);
+			}
 			break;
 		case QT_OGLES2_C_CopyTexSubImage3D:
 			resolveForRead();
@@ -1893,8 +2318,21 @@ namespace ogles2 {
 			QT_GL3(ClipControl)(static_cast<GLenum>(w0), static_cast<GLenum>(w1));
 			return 1;
 		case QT_OGLES2_C_Msaa: return setMsaa(w0);
+		case QT_OGLES2_C_Features: return static_cast<int32_t>(features());
 		}
+		if (features() & QT_OGLES2_F_Desktop43) return call32(c);
 		return 0;
+	}
+
+	// glCopyImageSubData: textures and renderbuffers are real host objects.
+	bool copyImage(const Command& c) {
+		if (!(features() & QT_OGLES2_F_Desktop43)) return true;
+		resolveForRead();
+		QT_GL3(CopyImageSubData)(c.u(1), static_cast<GLenum>(c.u(2)), static_cast<GLint>(c.u(3)), static_cast<GLint>(c.u(4)),
+			static_cast<GLint>(c.u(5)), static_cast<GLint>(c.u(6)), c.u(7), static_cast<GLenum>(c.u(8)), static_cast<GLint>(c.u(9)),
+			static_cast<GLint>(c.u(10)), static_cast<GLint>(c.u(11)), static_cast<GLint>(c.u(12)), static_cast<GLsizei>(c.u(13)),
+			static_cast<GLsizei>(c.u(14)), static_cast<GLsizei>(c.u(15)));
+		return true;
 	}
 
 	// The program interface queries (ES 3.1, QT_OGLES2_PROGRAM_RESOURCE).
@@ -2193,6 +2631,41 @@ namespace ogles2 {
 			qt_report("ogles2: glCompressedTex*Image*: data not readable");
 			return true;
 		}
+		const bool image = c.u(1) == QT_OGLES2_CT_Image2D || c.u(1) == QT_OGLES2_CT_Image3D;
+		GLenum decoded;
+		if (decodedAstc(image ? static_cast<GLenum>(x) : format, decoded)) {
+			int blockWidth, blockHeight;
+			bool srgb, three = c.u(1) == QT_OGLES2_CT_Image3D || c.u(1) == QT_OGLES2_CT_Sub3D;
+			astc::format(image ? static_cast<GLenum>(x) : format, blockWidth, blockHeight, srgb);
+			size_t slices = three ? static_cast<size_t>(depth > 0 ? depth : 0) : 1;
+			size_t slice = width > 0 && height > 0 ? astc::imageSize(width, height, blockWidth, blockHeight) : 0;
+			if (width < 0 || height < 0 || (three && depth < 0) || slice * slices != static_cast<size_t>(size)) {
+				QT_GL(TexImage2D)(GL_TEXTURE_2D, -1, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0); // GL_INVALID_VALUE
+				return true;
+			}
+			std::vector<uint8_t> texels(static_cast<size_t>(width) * height * 4 * slices);
+			for (size_t i = 0; slice && i < slices; ++i)
+				astc::decodeImage(static_cast<const uint8_t*>(data) + i * slice, width, height, blockWidth, blockHeight, srgb,
+					&texels[i * width * height * 4]);
+			const void* pixels = texels.empty() ? 0 : &texels[0];
+			switch (c.u(1)) {
+			case QT_OGLES2_CT_Image2D:
+				QT_GL(TexImage2D)(target, level, static_cast<GLint>(decoded), width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+					const_cast<void*>(pixels));
+				recordTexture(target, level, static_cast<GLint>(decoded), width, height);
+				break;
+			case QT_OGLES2_CT_Sub2D:
+				if (pixels) QT_GL(TexSubImage2D)(target, level, x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, const_cast<void*>(pixels));
+				break;
+			case QT_OGLES2_CT_Image3D:
+				QT_GL3(TexImage3D)(target, level, static_cast<GLint>(decoded), width, height, depth, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+				break;
+			case QT_OGLES2_CT_Sub3D:
+				if (pixels) QT_GL3(TexSubImage3D)(target, level, x, y, z, width, height, depth, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+				break;
+			}
+			return true;
+		}
 		// ETC1 is a subset of ETC2's RGB8 (desktop OpenGL has no ETC1 token).
 		if (format == 0x8D64) format = 0x9274;
 		GLenum internalformat = static_cast<GLenum>(x);
@@ -2413,6 +2886,12 @@ namespace ogles2 {
 		case 0x8B52: case 0x8B55: case 0x8B59: case 0x8B5A: return 4; // ..., mat2
 		case 0x8B5B: return 9; // mat3
 		case 0x8B5C: return 16; // mat4
+		case 0x8DC6: return 2; // uvec2
+		case 0x8DC7: return 3;
+		case 0x8DC8: return 4;
+		case 0x8B65: case 0x8B67: return 6; // mat2x3, mat3x2
+		case 0x8B66: case 0x8B69: return 8; // mat2x4, mat4x2
+		case 0x8B68: case 0x8B6A: return 12; // mat3x4, mat4x3
 		}
 		return 1; // float, int, bool, samplers
 	}
@@ -2441,14 +2920,30 @@ namespace ogles2 {
 		GLint ints[16] = {0};
 		GLfloat floats[16] = {0};
 		if (!out) return 0;
+		const uint32_t parameters = w1 == 0x1004 ? 4 : 1; // a texture's or sampler's: GL_TEXTURE_BORDER_COLOR has four values
 		switch (subop) {
+		case QT_OGLES2_P_TexParameterIiv: case QT_OGLES2_P_TexParameterIuiv:
+		case QT_OGLES2_P_SamplerParameterIiv: case QT_OGLES2_P_SamplerParameterIuiv: {
+			if (!(features() & QT_OGLES2_F_Desktop43)) break;
+			GLuint* unsignedInts = reinterpret_cast<GLuint*>(ints);
+			if (subop == QT_OGLES2_P_TexParameterIiv) QT_GL3(GetTexParameterIiv)(static_cast<GLenum>(w0), static_cast<GLenum>(w1), ints);
+			else if (subop == QT_OGLES2_P_TexParameterIuiv)
+				QT_GL3(GetTexParameterIuiv)(static_cast<GLenum>(w0), static_cast<GLenum>(w1), unsignedInts);
+			else if (subop == QT_OGLES2_P_SamplerParameterIiv) QT_GL3(GetSamplerParameterIiv)(w0, static_cast<GLenum>(w1), ints);
+			else QT_GL3(GetSamplerParameterIuiv)(w0, static_cast<GLenum>(w1), unsignedInts);
+			for (uint32_t i = 0; i < parameters; ++i) putWord(out + 4 * i, static_cast<uint32_t>(ints[i]));
+			break;
+		}
+		case QT_OGLES2_P_UniformValues:
+			putWord(out, uniformValues(static_cast<GLuint>(w0), static_cast<GLint>(w1)));
+			break;
 		case QT_OGLES2_P_TexParameteriv:
 			QT_GL(GetTexParameteriv)(static_cast<GLenum>(w0), static_cast<GLenum>(w1), ints);
-			putWord(out, static_cast<uint32_t>(ints[0]));
+			for (uint32_t i = 0; i < parameters; ++i) putWord(out + 4 * i, static_cast<uint32_t>(ints[i]));
 			break;
 		case QT_OGLES2_P_TexParameterfv:
 			QT_GL(GetTexParameterfv)(static_cast<GLenum>(w0), static_cast<GLenum>(w1), floats);
-			putFloat(out, floats[0]);
+			for (uint32_t i = 0; i < parameters; ++i) putFloat(out + 4 * i, floats[i]);
 			break;
 		case QT_OGLES2_P_RenderbufferParameteriv:
 			QT_GL3(GetRenderbufferParameteriv)(static_cast<GLenum>(w0), static_cast<GLenum>(w1), ints);
@@ -2487,11 +2982,11 @@ namespace ogles2 {
 		}
 		case QT_OGLES2_P_SamplerParameteriv:
 			QT_GL3(GetSamplerParameteriv)(w0, static_cast<GLenum>(w1), ints);
-			putWord(out, static_cast<uint32_t>(ints[0]));
+			for (uint32_t i = 0; i < parameters; ++i) putWord(out + 4 * i, static_cast<uint32_t>(ints[i]));
 			break;
 		case QT_OGLES2_P_SamplerParameterfv:
 			QT_GL3(GetSamplerParameterfv)(w0, static_cast<GLenum>(w1), floats);
-			putFloat(out, floats[0]);
+			for (uint32_t i = 0; i < parameters; ++i) putFloat(out + 4 * i, floats[i]);
 			break;
 		case QT_OGLES2_P_ActiveUniformBlockiv: {
 			GLint count = 1;
@@ -2503,6 +2998,11 @@ namespace ogles2 {
 			break;
 		}
 		case QT_OGLES2_P_Integeri_v:
+			if (w0 == 0x0C23) { // GL_COLOR_WRITEMASK: four values
+				QT_GL3(GetIntegeri_v)(static_cast<GLenum>(w0), w1, ints);
+				for (int i = 0; i < 4; ++i) putWord(out + 4 * i, static_cast<uint32_t>(ints[i]));
+				break;
+			}
 			putWord(out, static_cast<uint32_t>(indexedInteger(static_cast<GLenum>(w0), w1)));
 			break;
 		case QT_OGLES2_P_ProgramPipelineiv:
@@ -2516,6 +3016,18 @@ namespace ogles2 {
 			break;
 		case QT_OGLES2_P_TexLevelParameteriv:
 			QT_GL(GetTexLevelParameteriv)(static_cast<GLenum>(w0), static_cast<GLint>(w1), static_cast<GLenum>(w2), ints);
+			// GL_TEXTURE_BUFFER_DATA_STORE_BINDING, _OFFSET, _SIZE: the fake buffer's.
+			if (w0 == 0x8C2A && (w2 == 0x8C2D || w2 == 0x919D || w2 == 0x919E)) {
+				GLint bound = 0;
+				QT_GL(GetIntegerv)(0x8C2C, &bound);
+				TextureBuffers::const_iterator t = textureBuffers.find(std::make_pair(currentGroup(), static_cast<GLuint>(bound)));
+				ints[0] = 0;
+				if (t != textureBuffers.end()) {
+					const std::vector<uint8_t>* b = buffer(t->second.buffer);
+					ints[0] = static_cast<GLint>(w2 == 0x8C2D ? t->second.buffer : w2 == 0x919D ? t->second.offset
+						: t->second.size ? t->second.size : b ? b->size() - t->second.offset : 0);
+				}
+			}
 			putWord(out, static_cast<uint32_t>(ints[0]));
 			break;
 		case QT_OGLES2_P_TexLevelParameterfv:
@@ -2767,6 +3279,9 @@ bool qt_ogles2_decode(const Command& c, int32_t& result) {
 	case QT_OGLES2_ACTIVE_UNIFORMS_IV:
 		if (c.words != QT_OGLES2_ACTIVE_UNIFORMS_IV_WORDS) return false;
 		return ogles2::activeUniformsiv(c);
+	case QT_OGLES2_COPY_IMAGE:
+		if (c.words != QT_OGLES2_COPY_IMAGE_WORDS) return false;
+		return ogles2::copyImage(c);
 	// OpenGL ES 3.1 (stage 3b).
 	case QT_OGLES2_PROGRAM_UNIFORM_V:
 		if (c.words != QT_OGLES2_PROGRAM_UNIFORM_V_WORDS) return false;

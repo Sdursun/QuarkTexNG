@@ -70,6 +70,13 @@ Lukasz Paczko ("Ponki"), who tested on two PCs: thanks!
   built with its 1.4 beta 2 SDK (the interface is 1.3's). Programs that
   bring a 1.4 library in their drawer, as Doom 3 does, now use the
   installed one. `GL_VERSION` reads "OpenGL ES 2.0 ogles2.library 1.4".
+- **ogles3.library 1.3: the interface of the PiStorm ogles3 1.1** by R-Typer
+  and Ladislawv. OpenGL ES 3.2's features as extensions of an OpenGL ES 3.1
+  context: geometry shaders and layered framebuffers, buffer textures, cube
+  map arrays, border colours, blending per draw buffer, `glCopyImageSubData`,
+  sample shading, multisample arrays, ASTC textures, robustness; advanced
+  blending, framebuffer fetch and stencil textures where the PC's driver has
+  them. All five ogles3 1.1 demos run, Boing Fluid Storm included.
 - **ogles2/ogles3: anisotropic filtering and S3TC textures**
   (`GL_EXT_texture_filter_anisotropic`, `GL_EXT_texture_compression_s3tc`,
   `GL_EXT_texture_compression_dxt1`: DXT1, DXT3, DXT5). Doom 3's timedemo
@@ -255,7 +262,7 @@ runs at its own 90 fps cap.
 | Quake III Arena (PiStorm GLES2 port) | ogles2 | menu, game and `timedemo four`, in a window and fullscreen |
 | ogles2 SDK examples (triangle, cube, boingocean, boing2026) | ogles2 | render-to-texture, shadow maps, MSAA framebuffers |
 | OpenMoHAA | ogles2 | levels with lightmaps |
-| ogles3 1.0 demos (Boing 2026, Boing Ocean, Boing Swarm, Juggler RT) | ogles3 | OpenGL ES 3.1 compute, HDR, ray tracing; window and fullscreen |
+| ogles3 1.1 demos (Boing 2026, Boing Ocean, Boing Swarm, Juggler RT, Boing Fluid Storm) | ogles3 | OpenGL ES 3.1 compute, HDR, ray tracing; window and fullscreen |
 
 ### OpenGL ES 2.0: Quake III Arena
 
@@ -396,8 +403,8 @@ repository (they are under the Hyperion MiniGL Open Source License):
 `MINIGL_SDK=<sdk>/dev/include ./build.sh amiga`. `ogles2.library` needs the
 ogles2 SDK (github.com/ladislawv/ogles2, its headers are MIT):
 `OGLES2_SDK=<ogles2-sdk>/ogles2/SDK ./build.sh amiga`, and
-`ogles3.library` the ogles3 SDK (github.com/ladislawv/ogles3, release 1.0):
-`OGLES3_SDK=<ogles3-sdk-1.0> ./build.sh amiga`.
+`ogles3.library` the ogles3 SDK (github.com/ladislawv/ogles3, release 1.1):
+`OGLES3_SDK=<ogles3-sdk-1.1> ./build.sh amiga`.
 
 The host DLLs also build with Visual Studio 2022:
 `cmake -S . -B build/host-x64 -A x64` and `cmake --build build/host-x64 --config Release`

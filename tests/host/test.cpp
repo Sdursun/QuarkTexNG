@@ -185,6 +185,7 @@ void qt_upscale_hint(uint32_t, uint32_t) {}
 #include "../../host/gldecode.cpp"
 #include "../../host/w3d.cpp"
 #include "../../host/mgl.cpp"
+#include "../../host/astc.cpp"
 #include "../../host/ogles2.cpp"
 #include "../../host/present.h"
 

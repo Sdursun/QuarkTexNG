@@ -135,7 +135,7 @@ int main(void) {
 		return 20;
 	}
 	aglMakeCurrent(ctx);
-	check("GL_VERSION is OpenGL ES 3.1", !strcmp((const char *) glGetString(GL_VERSION), "OpenGL ES 3.1 ogles3.library 1.0"));
+	check("GL_VERSION is OpenGL ES 3.1", !strncmp((const char *) glGetString(GL_VERSION), "OpenGL ES 3.1 ogles3.library 1.", 31));
 	{
 		GLint major = 0, minor = -1;
 		glGetIntegerv(GL_MAJOR_VERSION, &major);

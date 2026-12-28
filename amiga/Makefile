@@ -219,7 +219,7 @@ $(OGLES3_DIR)/functable.h: ogles3.library/ogles3.fd amiga/fd2functable.py | $(OG
 	$(PYTHON) amiga/fd2functable.py $< $@
 
 OGLES3_VERSION  = 1
-OGLES3_REVISION = 0
+OGLES3_REVISION = 3
 
 $(OGLES3_DIR)/libheader.o: amiga/libheader.c $(OGLES3_DIR)/functable.h
 	$(CC) $(CFLAGS) -I$(OGLES3_DIR) -DLIB_NAME='"ogles3.library"' \

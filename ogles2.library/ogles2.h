@@ -101,7 +101,7 @@ typedef struct {
  * glBindVertexArray switches, kept on the 68k side as the attributes are. */
 /* glMapBufferOES/glMapBufferRange copies, one per buffer target (ogles3.library/
  * es3.c, bufferSlot3; glfuncs.c's bufferSlot has the first two). */
-#define QT_OGLES2_MAP_SLOTS 12
+#define QT_OGLES2_MAP_SLOTS 13
 
 typedef struct QtOgles2Vao {
 	struct QtOgles2Vao *next;
@@ -148,6 +148,12 @@ struct OGLES2Context {
 	void *debugCallback;
 	const void *debugUserParam;
 	int debugDepth;
+	/* OpenGL ES 3.2's features as extensions (ogles3.library/es32.c). */
+	GLuint textureBuffer;            /* the buffer bound to GL_TEXTURE_BUFFER */
+	ULONG features;                  /* the host's QT_OGLES2_F_*, 0 until asked for */
+	char *extensions;                /* glGetString(GL_EXTENSIONS)'s text, made at the first call */
+	char *extensionWords;            /* the same split into its words, for glGetStringi (es3.c) */
+	int extensionCount;
 };
 
 /* glfuncs.c: records an error for glGetError (the first one is kept). */

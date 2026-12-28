@@ -186,10 +186,10 @@ int main(void) {
 
 	/* --- Compressed textures -------------------------------------------- */
 	{
-		GLint n = 0, formats[32], found = 0, i;
+		GLint n = 0, formats[64], found = 0, i;
 		glGetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &n);
-		check("GL_NUM_COMPRESSED_TEXTURE_FORMATS has S3TC's four, ES 3.0's ten and ETC1", n == 15);
-		if (n > 0 && n <= 32) {
+		check("GL_NUM_COMPRESSED_TEXTURE_FORMATS has S3TC's four, ES 3.0's ten, ETC1 and ASTC's 28", n == 43);
+		if (n > 0 && n <= 64) {
 			glGetIntegerv(GL_COMPRESSED_TEXTURE_FORMATS, formats);
 			for (i = 0; i < n; ++i)
 				if (formats[i] == GL_COMPRESSED_RGBA8_ETC2_EAC || formats[i] == GL_ETC1_RGB8_OES || formats[i] == 0x83F0 ||

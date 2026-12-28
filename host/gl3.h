@@ -196,7 +196,33 @@ typedef ptrdiff_t GLintptr;
 // Loaded where the driver has them, needed by neither list: a missing one is
 // 0 (check before calling).
 #define QT_GL_OPTIONAL_FUNCTIONS(F) \
-	F(void, ClipControl, (GLenum origin, GLenum depth)) /* OpenGL 4.5 (GL_EXT_clip_control) */
+	F(void, ClipControl, (GLenum origin, GLenum depth)) /* OpenGL 4.5 (GL_EXT_clip_control) */ \
+	/* OpenGL ES 3.2's features (ogles3.library 1.3), OpenGL 3.0 to 4.3 here. */ \
+	F(const GLubyte*, GetStringi, (GLenum name, GLuint index)) \
+	F(void, Enablei, (GLenum cap, GLuint index)) \
+	F(void, Disablei, (GLenum cap, GLuint index)) \
+	F(GLboolean, IsEnabledi, (GLenum cap, GLuint index)) \
+	F(void, ColorMaski, (GLuint index, GLboolean r, GLboolean g, GLboolean b, GLboolean a)) \
+	F(void, BlendEquationSeparatei, (GLuint buf, GLenum modeRGB, GLenum modeAlpha)) \
+	F(void, BlendEquationi, (GLuint buf, GLenum mode)) \
+	F(void, BlendFuncSeparatei, (GLuint buf, GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha, GLenum dstAlpha)) \
+	F(void, MinSampleShading, (GLfloat value)) \
+	F(void, FramebufferTexture, (GLenum target, GLenum attachment, GLuint texture, GLint level)) \
+	F(void, TexStorage3DMultisample, (GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLboolean fixedsamplelocations)) \
+	F(void, TexBuffer, (GLenum target, GLenum internalformat, GLuint buffer)) \
+	F(void, TexBufferRange, (GLenum target, GLenum internalformat, GLuint buffer, GLintptr offset, GLsizeiptr size)) \
+	F(void, CopyImageSubData, (GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei width, GLsizei height, GLsizei depth)) \
+	F(void, TexParameterIiv, (GLenum target, GLenum pname, const GLint* params)) \
+	F(void, TexParameterIuiv, (GLenum target, GLenum pname, const GLuint* params)) \
+	F(void, GetTexParameterIiv, (GLenum target, GLenum pname, GLint* params)) \
+	F(void, GetTexParameterIuiv, (GLenum target, GLenum pname, GLuint* params)) \
+	F(void, SamplerParameterfv, (GLuint sampler, GLenum pname, const GLfloat* params)) \
+	F(void, SamplerParameteriv, (GLuint sampler, GLenum pname, const GLint* params)) \
+	F(void, SamplerParameterIiv, (GLuint sampler, GLenum pname, const GLint* params)) \
+	F(void, SamplerParameterIuiv, (GLuint sampler, GLenum pname, const GLuint* params)) \
+	F(void, GetSamplerParameterIiv, (GLuint sampler, GLenum pname, GLint* params)) \
+	F(void, GetSamplerParameterIuiv, (GLuint sampler, GLenum pname, GLuint* params)) \
+	F(void, BlendBarrierKHR, (void)) /* GL_KHR_blend_equation_advanced */
 
 // OpenGL 4.3's (OpenGL ES 3.1, ogles3.library stage 3).
 #define QT_GL43_FUNCTIONS(F) \

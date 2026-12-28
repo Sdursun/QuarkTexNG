@@ -346,3 +346,52 @@ of a 3D texture as a framebuffer attachment; the multi and base vertex
 draws. All pass, as do `e01`-`e04`, `o01`, `o02` (its compressed format
 count now 11) with no OpenGL error, the host unit test, and the
 Warp3D/agl reference suite (10 PASS, 19 KNOWN).
+
+## The ogles3 1.1 interface (done, 2026-12-28)
+
+ogles3 1.1 (its ogles3.library is 1.3) keeps OpenGL ES 3.1 contexts and adds
+OpenGL ES 3.2's features to them as extensions: 52 new entries at the end of
+the table (432 now, none a stub) and four context tags. The entries are in
+`ogles3.library/es32.c`, the host's part in `host/ogles2.cpp`; the library
+says 1.3 too.
+
+- **The extension list is made per context.** The library asks the host once
+  (`QT_OGLES2_C_Features`) what its OpenGL driver has and lists an extension
+  only when it is there. The protocol number stays 12: a DLL older than this
+  answers 0, and the context looks as before. An entry whose extension is not
+  listed raises `GL_INVALID_OPERATION`. OpenGL ES 2.0 contexts list none.
+- **Always, with OpenGL 4.3:** border colours (also `glTexParameterI*`,
+  `glSamplerParameterI*`), blending, enables and masks per draw buffer,
+  `glCopyImageSubData`, buffer textures and images, cube map arrays,
+  multisample array textures, sample shading and variables, geometry shaders
+  with layered framebuffers, I/O blocks, image atomics, the sized reads of
+  robustness (`glReadnPixels`, `glGetnUniform*`).
+- **When the driver has it:** advanced blending (NVIDIA; coherent too),
+  `GL_EXT_shader_framebuffer_fetch`, stencil textures, sRGB decode.
+- **ASTC (LDR, 2D, all 14 block sizes):** few desktop drivers take it, so
+  `host/astc.cpp` decodes the blocks to RGBA8 (sRGB8_ALPHA8). Checked against
+  Arm's astc-encoder 5.3.0: 229376 blocks, none different.
+- **Shaders:** the ES extension lines are dropped, kept or moved to the top as
+  desktop GLSL needs them, and the ES names of the extension macros stay
+  defined (`coreSource3`). A geometry shader's `gl_PerVertex` is redeclared
+  for separable programs.
+- **Buffer textures** hold 68k-order data as buffers do; the host keeps a copy
+  in its own order for the texture's format, made again when the buffer
+  changed. What a shader writes through a buffer image comes back at the
+  barrier.
+- **Tags:** `_SWAP_BEHAVIOR` and `_BUFFERS` are checked as ogles3 checks them
+  and have nothing to do here (the picture is always kept, frames go to the
+  screen at the emulator's pace); `_SHARE_ONE_TASK`, `_PREPARE_TEXTURE` and
+  `_PREPARE_VERTEX_ARRAY` are taken and ignored.
+
+Differences left: `GL_RGB565` textures are RGB8 on the host, so
+`glCopyImageSubData` between them and 16-bit formats fails; so does a copy
+between ASTC and uncompressed formats where the host decodes ASTC. There are
+no tessellation shaders and no OpenGL ES 3.2 contexts, as in ogles3 1.1.
+
+Verification (test WinUAE, RTX 5070): `tests/e06_ogles32.c`, all of the above
+but framebuffer fetch, which this driver does not list; `e01`-`e05`,
+`o01`-`o05`, `m01`, `m02`, `a01`-`a07`; the host unit test; the reference
+suite (10 PASS, the rest KNOWN); the five demos of ogles3 1.1 (Boing 2026,
+Boing Ocean, Boing Swarm, Juggler RT, Boing Fluid Storm), with no OpenGL
+error. Other vendors' drivers have not been tried.
